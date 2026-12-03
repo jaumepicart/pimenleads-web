@@ -31,11 +31,21 @@
     a.href = url.href;
   });
 
+  // Teléfono: uno español tiene 9 cifras y empieza por 6, 7, 8 o 9, con o sin +34 delante (el prefijo no cuenta
+  // como cifras del número). Los extranjeros se aceptan si llevan + o 00 y su prefijo.
+  function telValido(v) {
+    var t = v.replace(/[\s().\/-]/g, "");
+    if (!/^\+?\d+$/.test(t)) { return false; }
+    t = t.replace(/^00/, "+");
+    if (t.charAt(0) === "+" && t.indexOf("+34") !== 0) { return /^\+[1-9]\d{7,14}$/.test(t); }
+    return /^(\+34|34)?[6789]\d{8}$/.test(t);
+  }
+
   function isValid(el) {
     var v = el.value.trim();
     if (!v) { return false; }
     if (el.type === "email") { return /^\S+@\S+\.\S+$/.test(v); }
-    if (el.type === "tel") { return v.replace(/\D/g, "").length >= 9; }
+    if (el.type === "tel") { return telValido(v); }
     return true;
   }
 
@@ -44,12 +54,13 @@
     return ok;
   }
 
-  // Campos obligatorios sin rellenar dentro de `scope`, en orden de aparición.
+  // Campos obligatorios sin rellenar (y teléfonos mal escritos) dentro de `scope`, en orden de aparición.
   // Los grupos de opciones (radio) se marcan con <fieldset data-required>.
   function invalidFields(scope) {
     var bad = [];
-    each(scope.querySelectorAll("input[required]:not([type=checkbox]):not([type=radio]), select[required], textarea[required], fieldset[data-required]"), function (el) {
-      var ok = el.tagName === "FIELDSET" ? !!el.querySelector("input:checked") : isValid(el);
+    each(scope.querySelectorAll("input[required]:not([type=checkbox]):not([type=radio]), select[required], textarea[required], input[type=tel], fieldset[data-required]"), function (el) {
+      var opcionalVacio = el.type === "tel" && !el.required && !el.value.trim();
+      var ok = el.tagName === "FIELDSET" ? !!el.querySelector("input:checked") : opcionalVacio || isValid(el);
       if (!mark(el, ok)) { bad.push(el); }
     });
     return bad;
@@ -175,7 +186,7 @@
         medir("form_error", { campo: (primero && primero.name) || "" });
         var step = bad[0].closest(".step");
         if (step) { showStep(Array.prototype.indexOf.call(steps, step), false); invalidFields(step); }
-        showError((step && step.dataset.error) || form.dataset.error, bad[0]);
+        showError(bad[0].getAttribute("data-error") || (step && step.dataset.error) || form.dataset.error, bad[0]);
         return;
       }
       if (consentLabel && !consent.checked) {
