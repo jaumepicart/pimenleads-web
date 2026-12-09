@@ -387,3 +387,9 @@ html:has(.top-nav) { scroll-padding-top: 7rem; }
 .gracias-precio { max-width: 34rem; margin: 1.5rem 0; display: grid; gap: .5rem; }
 .gracias-precio .mini-label { margin: 0; }
 .consent-nota { font-size: .85rem; line-height: 1.45; color: var(--muted); }
+/* Calculadora: pedir el precio por WhatsApp en vez de dejar el teléfono (lo añade assets/calculadora.js) */
+.wa-alt { display: grid; gap: .5rem; padding-top: .9rem; border-top: 1px solid var(--line); }
+.wa-alt-pregunta { font-weight: 600; font-size: .95rem; }
+.wa-alt-nota { font-size: .85rem; line-height: 1.45; color: var(--muted); }
+.wa-alt-nota strong { color: var(--ink); white-space: nowrap; }
+.field-err { font-size: .92rem; line-height: 1.4; color: var(--err); }

@@ -33,20 +33,68 @@
 
   // Teléfono: uno español tiene 9 cifras y empieza por 6, 7, 8 o 9, con o sin +34 delante (el prefijo no cuenta
   // como cifras del número). Los extranjeros se aceptan si llevan + o 00 y su prefijo.
-  function telValido(v) {
-    var t = v.replace(/[\s().\/-]/g, "");
-    if (!/^\+?\d+$/.test(t)) { return false; }
+  // leerTel devuelve qué ha escrito la persona: { motivo } si está mal (vacio, letras, corto, largo, inicio),
+  // { numero } con el formato con el que se guarda si está bien, y si había puesto prefijo y cuántas cifras.
+  // Se perdonan los despistes que no cambian el número: el «0» o «(0)» detrás del +34 y el 34 repetido
+  // (el móvil autocompleta +34 y lo vuelven a escribir); ningún número español empieza por 0 ni por 3.
+  function leerTel(v) {
+    var t = String(v || "").replace(/[０-９＋]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+      .replace(/[\s().\/-]/g, "");
+    if (!t) { return { motivo: "vacio" }; }
+    if (!/^\+?\d+$/.test(t)) { return { motivo: "letras" }; }
     t = t.replace(/^00/, "+");
-    if (t.charAt(0) === "+" && t.indexOf("+34") !== 0) { return /^\+[1-9]\d{7,14}$/.test(t); }
-    return /^(\+34|34)?[6789]\d{8}$/.test(t);
+    if (t.charAt(0) === "+" && t.indexOf("+34") !== 0) {
+      var cifras = t.length - 1;
+      if (cifras < 8) { return { motivo: "corto", extranjero: true }; }
+      if (cifras > 15) { return { motivo: "largo", extranjero: true }; }
+      if (t.charAt(1) === "0") { return { motivo: "inicio", extranjero: true }; }
+      return { numero: t };
+    }
+    var n = t.replace(/^\+?34/, "");
+    var prefijo = n !== t ? t.slice(0, t.length - n.length) : "";
+    while (n.length > 9 && n.indexOf("34") === 0) { n = n.slice(2); }
+    if (n.length === 10 && n.charAt(0) === "0") { n = n.slice(1); }
+    var r = { prefijo: prefijo, cifras: n.length };
+    if (n.length < 9) { r.motivo = "corto"; }
+    else if (n.length > 9) { r.motivo = "largo"; }
+    else if (!/^[6789]/.test(n)) { r.motivo = "inicio"; }
+    else { r.numero = "+34 " + n.slice(0, 3) + " " + n.slice(3, 6) + " " + n.slice(6); }
+    return r;
+  }
+
+  // Mensaje para cada motivo; el de «vacío» lo pone cada formulario (data-error).
+  function avisoTel(r) {
+    var tras = r.prefijo ? "Después del " + r.prefijo + " van 9 cifras" : "El teléfono tiene 9 cifras";
+    if (r.motivo === "letras") { return "Escribe solo números en el teléfono (y el + del prefijo, si lo pones)."; }
+    if (r.extranjero) { return "Revisa el teléfono: con prefijo de otro país, escríbelo completo, por ejemplo +33 6 12 34 56 78."; }
+    if (r.motivo === "corto") { return tras + " y has escrito " + r.cifras + ". Revisa que no falte ninguna."; }
+    if (r.motivo === "largo") { return tras + " y has escrito " + r.cifras + ". Revisa que no sobre ninguna."; }
+    if (r.motivo === "inicio") { return "Los teléfonos de España empiezan por 6, 7, 8 o 9. Revisa el número."; }
+    return "";
   }
 
   function isValid(el) {
     var v = el.value.trim();
     if (!v) { return false; }
     if (el.type === "email") { return /^\S+@\S+\.\S+$/.test(v); }
-    if (el.type === "tel") { return telValido(v); }
+    if (el.type === "tel") { return !leerTel(v).motivo; }
     return true;
+  }
+
+  // Qué campo ha fallado, para la medición. En el teléfono va también el motivo (telefono:corto, telefono:largo…)
+  // y «+34» si la persona había puesto el prefijo, para saber si los que lo ponen se equivocan más.
+  function campoError(el) {
+    if (el.tagName === "FIELDSET") { el = el.querySelector("input") || el; }
+    var nombre = el.name || el.id || "";
+    if (el.type !== "tel") { return nombre; }
+    var r = leerTel(el.value);
+    return nombre + ":" + r.motivo + (r.prefijo ? "+34" : "");
+  }
+
+  // Aviso que se enseña: el del propio campo, el concreto del teléfono o el del paso / formulario.
+  function avisoDe(el, step, form) {
+    var tel = el.type === "tel" && el.value.trim() ? avisoTel(leerTel(el.value)) : "";
+    return el.getAttribute("data-error") || tel || (step && step.dataset.error) || form.dataset.error;
   }
 
   function mark(el, ok) {
@@ -81,9 +129,32 @@
     var current = 0;
     var lastPointer = 0;
 
+    // El aviso de un campo de texto (sobre todo el teléfono) sale justo debajo del campo: abajo del formulario
+    // queda tapado por el teclado del móvil. Los demás (opciones sin elegir, envío fallido) van en .msg.
+    var fieldErr = document.createElement("p");
+    fieldErr.className = "field-err";
+    fieldErr.setAttribute("role", "alert");
+    fieldErr.id = (form.id || "form") + "-aviso";
+    function clearFieldErr() {
+      if (!fieldErr.parentNode) { return; }
+      var input = fieldErr.parentNode.querySelector("input, textarea");
+      if (input) { input.removeAttribute("aria-describedby"); }
+      fieldErr.parentNode.removeChild(fieldErr);
+    }
+
     function showError(text, field) {
-      msg.className = "msg err";
-      msg.textContent = text;
+      clearFieldErr();
+      var box = field && field.tagName !== "FIELDSET" && field.closest(".field");
+      if (box) {
+        msg.className = "msg";
+        msg.textContent = "";
+        fieldErr.textContent = text;
+        box.appendChild(fieldErr);
+        field.setAttribute("aria-describedby", fieldErr.id);
+      } else {
+        msg.className = "msg err";
+        msg.textContent = text;
+      }
       if (field) { focusField(field); }
     }
 
@@ -94,6 +165,7 @@
       form.querySelector(".stepcount").textContent = "Paso " + (i + 1) + " de " + steps.length;
       msg.className = "msg";
       msg.textContent = "";
+      clearFieldErr();
       if (moveFocus) {
         var card = form.closest(".formcard");
         if (card.getBoundingClientRect().top < 0) { card.scrollIntoView({ block: "start" }); }
@@ -104,8 +176,8 @@
     function nextStep() {
       var bad = invalidFields(steps[current]);
       if (bad.length) {
-        medir("form_error", { campo: bad[0].name || bad[0].id || "" });
-        showError(bad[0].getAttribute("data-error") || steps[current].dataset.error || form.dataset.error, bad[0]);
+        medir("form_error", { campo: campoError(bad[0]) });
+        showError(avisoDe(bad[0], steps[current], form), bad[0]);
         return;
       }
       medir("form_paso", { paso: current + 1 }); // pasos completados: 1 = pasó de la 1.ª a la 2.ª pantalla
@@ -171,6 +243,7 @@
     form.addEventListener("input", function (e) {
       if (e.target.getAttribute("aria-invalid") === "true" && isValid(e.target)) {
         e.target.removeAttribute("aria-invalid");
+        if (fieldErr.parentNode && fieldErr.parentNode.contains(e.target)) { clearFieldErr(); }
       }
     });
 
@@ -179,14 +252,14 @@
       // Intro en un paso intermedio = pasar al siguiente.
       if (steps.length && current < steps.length - 1) { nextStep(); return; }
       msg.className = "msg";
+      clearFieldErr();
 
       var bad = invalidFields(form);
       if (bad.length) {
-        var primero = bad[0].tagName === "FIELDSET" ? bad[0].querySelector("input") : bad[0];
-        medir("form_error", { campo: (primero && primero.name) || "" });
+        medir("form_error", { campo: campoError(bad[0]) });
         var step = bad[0].closest(".step");
         if (step) { showStep(Array.prototype.indexOf.call(steps, step), false); invalidFields(step); }
-        showError(bad[0].getAttribute("data-error") || (step && step.dataset.error) || form.dataset.error, bad[0]);
+        showError(avisoDe(bad[0], step, form), bad[0]);
         return;
       }
       if (consentLabel && !consent.checked) {
@@ -213,6 +286,8 @@
           return;
         }
         var val = el.value.trim();
+        // Los teléfonos se guardan todos igual (+34 612 345 678), escriba la persona como escriba.
+        if (el.type === "tel" && val) { val = leerTel(val).numero || val; }
         datos[el.name] = val;
         data.append(el.name, val || (el.name === "_gotcha" ? "" : "—"));
       });
