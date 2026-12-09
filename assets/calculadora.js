@@ -30,7 +30,7 @@
   // cambiarlos a mano.
   var BONO_HASTA = new Date("2027-01-01T00:00:00+01:00");
   var CLAVE = "pimen_precio"; // la lee gracias.html
-  var WHATSAPP = "34644489180";
+  var WHATSAPP = "34648215108";
 
   var form = document.querySelector("form[data-calculadora]");
   if (!form) { return; }
@@ -50,7 +50,7 @@
       '<a class="btn btn-wa" rel="noopener" href="https://wa.me/' + WHATSAPP + '">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5l1.3-3.9A8 8 0 1 1 8.4 18.7z"/></svg>' +
       'Pídenos el precio por WhatsApp</a>' +
-      '<p class="wa-alt-nota">Te contestamos por el chat. Nuestro WhatsApp: <strong>644 48 91 80</strong>.</p>';
+      '<p class="wa-alt-nota">Te contestamos por el chat. Nuestro WhatsApp: <strong>648 21 51 08</strong>.</p>';
     var notaDatos = enviar.parentNode.querySelector(".consent-nota");
     (notaDatos || enviar).insertAdjacentElement("afterend", caja);
     waLink = caja.querySelector("a");
