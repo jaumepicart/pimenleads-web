@@ -22,10 +22,10 @@
     "Reformar solo una parte del baño": "parte",
     "Todavía no lo sé": "completa"
   };
-  // La bonificación por contratar (sección #bonificacion). En la web solo decimos "dinero", sin importe (se negocia
-  // después). Solo se muestra en la calculadora si el rango llega a 5.000 €, para no prometerlo en obras pequeñas.
+  // El descuento por contratar (sección #bonificacion): un porcentaje del precio de la obra que sale de nuestra comisión;
+  // en la web no se dice cuánto, se confirma por escrito antes de contratar. Solo para las 20 primeras obras. Solo se muestra en la calculadora si el rango llega a 5.000 €, para no prometerlo en obras pequeñas.
   var BONO_DESDE = 5000;
-  // El regalo es para solicitudes enviadas hasta el 31 de diciembre de 2026 (hora de Barcelona). Pasada la fecha,
+  // El descuento es para solicitudes enviadas hasta el 31 de diciembre de 2026 (hora de Barcelona). Pasada la fecha,
   // la calculadora deja de ofrecerlo. OJO: los textos de las landings (banner, #bonificacion, preguntas) hay que
   // cambiarlos a mano.
   var BONO_HASTA = new Date("2027-01-01T00:00:00+01:00");
@@ -95,7 +95,7 @@
       (noSabe ? "Es lo que cuesta una reforma completa; si al final es solo una parte, costará menos. " : "") +
       "Precio orientativo en Barcelona, con materiales y mano de obra.";
     var textoBono = rango[1] >= BONO_DESDE && new Date() < BONO_HASTA ?
-      "Y si contratas con una de nuestras empresas, te regalamos dinero. Solo para solicitudes hasta el 31 de diciembre." : "";
+      "Y si contratas con una de nuestras empresas, te llevas un descuento: un porcentaje del precio de la obra. Hasta el 31 de diciembre y solo para 20 obras." : "";
 
     nota.textContent = textoNota;
     bono.textContent = textoBono;

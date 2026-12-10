@@ -56,7 +56,7 @@
           "name": "¿Me llamarán muchas empresas?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "No. Primero te llamamos nosotros. Después compartimos tus datos con tres empresas como máximo, así que no te llamarán decenas de empresas."
+            "text": "No. Primero te llamamos nosotros. Después compartimos tus datos con tres empresas como máximo, así que no te llamarán decenas de empresas. Si ningún presupuesto te convence y nos pides otras, te presentamos más, siempre con tu permiso."
           }
         },
         {
@@ -69,10 +69,10 @@
         },
         {
           "@type": "Question",
-          "name": "¿Cómo funciona la bonificación al contratar?",
+          "name": "¿Cómo funciona el descuento al contratar?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Si cierras la obra con una de las empresas que te presentamos, te damos dinero. El importe depende de la obra y se acuerda contigo, y te lo confirmamos por escrito antes de que contrates. Pedir presupuesto sigue siendo gratis y no te obliga a nada."
+            "text": "Las empresas nos pagan una comisión cuando contratas la obra, y una parte te la damos a ti como descuento: un porcentaje del precio de tu obra. Es para solicitudes enviadas hasta el 31 de diciembre de 2026 y solo para las 20 primeras obras que se contraten. Te confirmamos el porcentaje por escrito antes de que contrates. Pedir presupuesto sigue siendo gratis y no te obliga a nada."
           }
         },
         {
@@ -80,7 +80,7 @@
           "name": "¿Qué hacéis con mis datos?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Después de hablar contigo, los compartimos con un máximo de tres empresas de reformas, solo para que puedan contactarte y prepararte el presupuesto."
+            "text": "Después de hablar contigo, los compartimos con un máximo de tres empresas de reformas, solo para que puedan contactarte y prepararte el presupuesto. Si nos pides presupuestos de otras empresas, te pedimos permiso antes de pasarles tus datos."
           }
         },
         {
@@ -116,7 +116,7 @@
       <div class="intro">
         <h1>Reforma tu casa en Barcelona con hasta 3 presupuestos gratis.</h1>
         <p class="lead">Cuéntanos qué quieres reformar y hasta tres empresas de reformas te preparan un presupuesto sin compromiso.</p>
-        <p class="bonus-banner"><strong>Cierra la obra con una de nuestras empresas y te damos dinero.</strong> <a href="#bonificacion">Cómo funciona</a></p>
+        <p class="bonus-banner"><span class="bonus-plazo">Hasta el 31 dic · Solo 20 obras</span><strong>Descuento en el precio de tu obra.</strong> <span>Si la contratas con una de nuestras empresas, te damos parte de nuestra comisión. <a href="#bonificacion">Cómo funciona</a></span></p>
         <p class="bonus-line"><a href="#quienes"><strong>Primero hablas con Alex o Jaume. Ninguna empresa recibe tus datos antes.</strong> <span>Quiénes somos</span></a></p>
       </div>
 
@@ -136,7 +136,8 @@
         <li>Gratis para ti</li>
         <li>Primero hablas con nosotros y después, 3 empresas como máximo</li>
         <li>Sin obligación de contratar</li>
-        <li>Si cierras la obra con una de nuestras empresas, te damos dinero</li>
+        <li>Descuento si contratas con una de nuestras empresas: hasta el 31 de diciembre, solo 20 obras</li>
+        <li>¿Ningún presupuesto te convence? Te presentamos otras empresas</li>
       </ul>
       <figure class="illus">
         <svg viewBox="0 0 480 300" role="img" aria-label="Ilustración de un salón de un piso reformado">
@@ -185,7 +186,7 @@
   <section id="quienes">
     <div class="wrap">
       <h2>Quién hay detrás</h2>
-      <p class="sub">Somos Alex y Jaume, de Barcelona. No hacemos las obras: te ponemos en contacto con empresas que las hacen y, si quieres, te ayudamos a comparar sus presupuestos. Es gratis para ti y, además, te damos dinero si cierras la obra.</p>
+      <p class="sub">Somos Alex y Jaume, de Barcelona. No hacemos las obras: te ponemos en contacto con empresas que las hacen y, si quieres, te ayudamos a comparar sus presupuestos. Es gratis para ti y, además, si contratas la obra te llevas un descuento.</p>
       <h3 style="margin-top: 2rem;">Qué le pedimos a cada empresa</h3>
       <ul class="ticks" style="margin-top: 1rem;">
         <li>NIF activo</li>
@@ -198,8 +199,8 @@
 
   <section class="bonus" id="bonificacion">
     <div class="wrap">
-      <h2>Si cierras la obra con una de nuestras empresas, te damos dinero</h2>
-      <p class="sub">Pedir presupuesto es gratis y sin compromiso. Si decides hacer la reforma con una de las empresas que te presentamos, te damos dinero por ello.</p>
+      <h2>Si contratas la obra con una de nuestras empresas, te llevas un descuento</h2>
+      <p class="sub">Pedir presupuesto es gratis y sin compromiso. Las empresas nos pagan una comisión cuando contratas la obra, y una parte es para ti: un porcentaje del precio de tu obra, así que cuanto mayor es la obra, mayor es el descuento. <strong>Solo para las 20 primeras obras que se contraten y para solicitudes enviadas hasta el 31 de diciembre de 2026.</strong></p>
       <ol class="bonus-flow">
         <li>
           <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="6" width="30" height="36" rx="4"/><path d="M16 16h16M16 24h16M16 32h9"/></svg>
@@ -213,13 +214,17 @@
         </li>
         <li>
           <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="24" cy="24" r="18"/><path d="M30 17.5c-1.2-1.4-3.2-2.2-5.5-2.2-3 0-5 1.5-5 3.7 0 5.2 11 2.4 11 8.1 0 2.3-2.2 4-5.5 4-2.6 0-4.7-.9-6-2.5M14.5 22.5h13M14.5 27h13"/></svg>
-          <h3>Te damos dinero</h3>
-          <p>El importe depende de la obra: lo acordamos contigo y te lo confirmamos por escrito antes de que contrates.</p>
+          <h3>Te llevas un descuento</h3>
+          <p>Un porcentaje del precio de la obra. Te lo confirmamos por escrito antes de que contrates.</p>
         </li>
       </ol>
       <ul class="terms">
         <li>El servicio es gratis para ti.</li>
-        <li>El importe depende de la obra y se acuerda contigo antes de contratar.</li>
+        <li>El descuento es un porcentaje del precio de la obra y sale de nuestra comisión: no lo pagas tú ni la empresa.</li>
+        <li>Solo para solicitudes enviadas hasta el 31 de diciembre de 2026 y para las 20 primeras obras que se contraten.</li>
+        <li>Se aplica si firmas la obra con una de las empresas que te presentamos, en los 6 meses siguientes a tu solicitud.</li>
+        <li>Un descuento por vivienda y solicitud.</li>
+        <li>Te confirmamos el porcentaje por escrito antes de que contrates.</li>
       </ul>
     </div>
   </section>
@@ -234,19 +239,23 @@
         </details>
         <details>
           <summary>¿Me llamarán muchas empresas?</summary>
-          <p>No. Primero te llamamos nosotros. Después compartimos tus datos con tres empresas como máximo, así que no te llamarán decenas de empresas.</p>
+          <p>No. Primero te llamamos nosotros. Después compartimos tus datos con tres empresas como máximo, así que no te llamarán decenas de empresas. Si ningún presupuesto te convence y nos pides otras, te presentamos más, siempre con tu permiso.</p>
         </details>
         <details>
           <summary>¿Estoy obligado a contratar?</summary>
           <p>No. El presupuesto es sin compromiso y puedes pedir otros presupuestos si quieres compararlo.</p>
         </details>
         <details>
-          <summary>¿Cómo funciona la bonificación al contratar?</summary>
-          <p>Si cierras la obra con una de las empresas que te presentamos, te damos dinero. El importe depende de la obra y se acuerda contigo, y te lo confirmamos por escrito antes de que contrates. Pedir presupuesto sigue siendo gratis y no te obliga a nada.</p>
+          <summary>¿Cómo funciona el descuento al contratar?</summary>
+          <p>Las empresas nos pagan una comisión cuando contratas la obra, y una parte te la damos a ti como descuento: un porcentaje del precio de tu obra. Es para solicitudes enviadas hasta el 31 de diciembre de 2026 y solo para las 20 primeras obras que se contraten. Te confirmamos el porcentaje por escrito antes de que contrates. Pedir presupuesto sigue siendo gratis y no te obliga a nada.</p>
+        </details>
+        <details>
+          <summary>¿Y si no me convence ningún presupuesto?</summary>
+          <p>Nos lo dices y te presentamos otras empresas de reformas, también gratis y sin compromiso. Antes de pasar tus datos a ninguna empresa nueva, te pedimos permiso.</p>
         </details>
         <details>
           <summary>¿Qué hacéis con mis datos?</summary>
-          <p>Después de hablar contigo, los compartimos con un máximo de tres empresas de reformas, solo para que puedan contactarte y prepararte el presupuesto.</p>
+          <p>Después de hablar contigo, los compartimos con un máximo de tres empresas de reformas, solo para que puedan contactarte y prepararte el presupuesto. Si nos pides presupuestos de otras empresas, te pedimos permiso antes de pasarles tus datos.</p>
         </details>
         <details>
           <summary>¿Cómo elegís las empresas?</summary>
