@@ -103,10 +103,13 @@
   }
 
   // Campos obligatorios sin rellenar (y teléfonos mal escritos) dentro de `scope`, en orden de aparición.
-  // Los grupos de opciones (radio) se marcan con <fieldset data-required>.
+  // Los grupos de opciones (radio) se marcan con <fieldset data-required>. En los formularios por pasos ese fieldset
+  // es el propio paso (`scope`) y querySelectorAll solo mira dentro, así que hay que añadirlo aparte.
   function invalidFields(scope) {
     var bad = [];
-    each(scope.querySelectorAll("input[required]:not([type=checkbox]):not([type=radio]), select[required], textarea[required], input[type=tel], fieldset[data-required]"), function (el) {
+    var campos = Array.prototype.slice.call(scope.querySelectorAll("input[required]:not([type=checkbox]):not([type=radio]), select[required], textarea[required], input[type=tel], fieldset[data-required]"));
+    if (scope.matches("fieldset[data-required]")) { campos.unshift(scope); }
+    each(campos, function (el) {
       var opcionalVacio = el.type === "tel" && !el.required && !el.value.trim();
       var ok = el.tagName === "FIELDSET" ? !!el.querySelector("input:checked") : opcionalVacio || isValid(el);
       if (!mark(el, ok)) { bad.push(el); }
@@ -128,6 +131,8 @@
     var steps = form.querySelectorAll(".step");
     var current = 0;
     var lastPointer = 0;
+    var avance = null; // avance automático pendiente tras tocar una opción
+    var cambioPaso = 0; // cuándo se cambió de paso por última vez
 
     // El aviso de un campo de texto (sobre todo el teléfono) sale justo debajo del campo: abajo del formulario
     // queda tapado por el teclado del móvil. Los demás (opciones sin elegir, envío fallido) van en .msg.
@@ -159,6 +164,8 @@
     }
 
     function showStep(i, moveFocus) {
+      clearTimeout(avance);
+      cambioPaso = Date.now();
       current = i;
       each(steps, function (s, k) { s.hidden = k !== i; });
       form.querySelector(".progress span").style.width = ((i + 1) / steps.length * 100) + "%";
@@ -222,7 +229,9 @@
         showStep(tarjetas[opcion - 1].hasAttribute("data-detalle") ? 0 : 1, false);
       }
       form.addEventListener("click", function (e) {
-        if (e.target.closest(".step-next")) { nextStep(); }
+        // Quien toca una opción y enseguida «Siguiente» ya ha avanzado solo: ese segundo toque cae en el paso nuevo
+        // y no cuenta.
+        if (e.target.closest(".step-next") && Date.now() - cambioPaso > 400) { nextStep(); }
         if (e.target.closest(".step-back")) { showStep(current - 1, true); }
       });
       // Al tocar una opción se pasa solo al paso siguiente; con teclado (flechas) no,
@@ -235,7 +244,8 @@
         syncPrecio();
         if (e.target.type === "radio" && step && step.hasAttribute("data-auto") && !e.target.hasAttribute("data-detalle") && Date.now() - lastPointer < 1500) {
           mark(e.target.closest("fieldset"), true);
-          setTimeout(nextStep, 180);
+          clearTimeout(avance);
+          avance = setTimeout(nextStep, 180);
         }
       });
     }
