@@ -113,6 +113,7 @@ revoke all on function public.avisar_pendientes() from public, anon, authenticat
 create or replace function public.fusionar_contactos(origen bigint, destino bigint) returns bigint
 language plpgsql security definer set search_path = ''
 as $$
+#variable_conflict use_variable  -- leads tiene una columna «origen»
 declare
   o public.contactos;
   d public.contactos;
