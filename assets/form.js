@@ -133,6 +133,7 @@
     var lastPointer = 0;
     var avance = null; // avance automático pendiente tras tocar una opción
     var cambioPaso = 0; // cuándo se cambió de paso por última vez
+    var avanzoSolo = 0; // cuándo se cambió de paso por el avance automático
 
     // El aviso de un campo de texto (sobre todo el teléfono) sale justo debajo del campo: abajo del formulario
     // queda tapado por el teclado del móvil. Los demás (opciones sin elegir, envío fallido) van en .msg.
@@ -175,7 +176,9 @@
       clearFieldErr();
       if (moveFocus) {
         var card = form.closest(".formcard");
-        if (card.getBoundingClientRect().top < 0) { card.scrollIntoView({ block: "start" }); }
+        // En el último paso, además, se sube la tarjeta si el botón de enviar (o el de WhatsApp) queda fuera de la pantalla.
+        var tapado = i === steps.length - 1 && (form.querySelector(".btn-wa") || btn).getBoundingClientRect().bottom > window.innerHeight;
+        if (card.getBoundingClientRect().top < 0 || tapado) { card.scrollIntoView({ block: "start" }); }
         steps[i].querySelector(".step-title").focus({ preventScroll: true });
       }
     }
@@ -230,8 +233,11 @@
       }
       form.addEventListener("click", function (e) {
         // Quien toca una opción y enseguida «Siguiente» ya ha avanzado solo: ese segundo toque cae en el paso nuevo
-        // y no cuenta.
-        if (e.target.closest(".step-next") && Date.now() - cambioPaso > 400) { nextStep(); }
+        // y no cuenta. Hay quien tarda más de un segundo en darlo: tras un avance automático se ignora durante 2 s
+        // mientras no haya elegido nada en el paso nuevo, para no enseñarle un aviso que no toca.
+        var sinElegir = steps[current].hasAttribute("data-required") && !steps[current].querySelector("input:checked");
+        var segundoToque = Date.now() - cambioPaso <= 400 || (sinElegir && Date.now() - avanzoSolo < 2000);
+        if (e.target.closest(".step-next") && !segundoToque) { nextStep(); }
         if (e.target.closest(".step-back")) { showStep(current - 1, true); }
       });
       // Al tocar una opción se pasa solo al paso siguiente; con teclado (flechas) no,
@@ -245,7 +251,7 @@
         if (e.target.type === "radio" && step && step.hasAttribute("data-auto") && !e.target.hasAttribute("data-detalle") && Date.now() - lastPointer < 1500) {
           mark(e.target.closest("fieldset"), true);
           clearTimeout(avance);
-          avance = setTimeout(nextStep, 180);
+          avance = setTimeout(function () { nextStep(); avanzoSolo = Date.now(); }, 180);
         }
       });
     }
