@@ -39,20 +39,18 @@
   var resumen = form.querySelector("[data-resumen]");
 
   // Alternativa a dejar el teléfono: pedir el precio por WhatsApp, con las respuestas ya escritas en el mensaje.
-  // Va debajo del botón de enviar del último paso y de su nota de protección de datos. En el ordenador, wa.me abre WhatsApp Web o la aplicación
+  // Va justo debajo del botón de enviar: más abajo no se veía en el móvil sin bajar la página. En el ordenador, wa.me abre WhatsApp Web o la aplicación
   // si la tienen; por si no, se ve también el número para escribir desde el móvil. Medición: clic_whatsapp, zona del formulario.
   var waLink = null;
   var enviar = form.querySelector('button[type="submit"]');
   if (enviar) {
     var caja = document.createElement("div");
     caja.className = "wa-alt";
-    caja.innerHTML = '<p class="wa-alt-pregunta">¿Prefieres no dejar el teléfono?</p>' +
-      '<a class="btn btn-wa" rel="noopener" href="https://wa.me/' + WHATSAPP + '">' +
+    caja.innerHTML = '<a class="btn btn-wa" rel="noopener" href="https://wa.me/' + WHATSAPP + '">' +
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5l1.3-3.9A8 8 0 1 1 8.4 18.7z"/></svg>' +
-      'Pídenos el precio por WhatsApp</a>' +
-      '<p class="wa-alt-nota">Te contestamos por el chat. Nuestro WhatsApp: <strong>648 21 51 08</strong>.</p>';
-    var notaDatos = enviar.parentNode.querySelector(".consent-nota");
-    (notaDatos || enviar).insertAdjacentElement("afterend", caja);
+      'Pedir precio por WhatsApp</a>' +
+      '<p class="wa-alt-nota">Así no tienes que dejar el teléfono aquí. Nuestro WhatsApp: <strong>648 21 51 08</strong>.</p>';
+    enviar.insertAdjacentElement("afterend", caja);
     waLink = caja.querySelector("a");
   }
 
@@ -97,8 +95,10 @@
     var textoBono = rango[1] >= BONO_DESDE && new Date() < BONO_HASTA ?
       "Y si contratas con una de nuestras empresas, te llevas un descuento: un porcentaje del precio de la obra. Hasta el 31 de diciembre y solo para 20 obras." : "";
 
-    nota.textContent = textoNota;
-    bono.textContent = textoBono;
+    // En el último paso van versiones cortas, para que el teléfono y los botones quepan en la pantalla del móvil.
+    // Los textos completos salen en la página de gracias, junto al precio.
+    nota.textContent = "Precio orientativo. " + tamano.dataset.texto + ", " + minusculas(calidad.dataset.texto) + ".";
+    bono.textContent = textoBono ? "Y descuento si contratas. Hasta el 31 dic, solo 20 obras." : "";
     bono.hidden = !textoBono;
     resumen.value = "Calculadora: " + minusculas(reforma) + ", " + minusculas(tamano.dataset.texto) + ", " +
       minusculas(calidad.dataset.texto) + " → " + rango[0] + "-" + rango[1] + " €";
