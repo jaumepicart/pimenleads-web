@@ -143,6 +143,26 @@ En **Resumen** salen además las llamadas por persona y lo que se tarda en hacer
 plan hace copias diarias; si no, usa **Resumen → Copia completa (JSON)** de vez en cuando y guarda el archivo fuera
 del repositorio (lleva datos personales).
 
+## 10. Seguimiento de clientes con reformistas
+
+Ejecuta [`seguimiento.sql`](seguimiento.sql) en el **SQL Editor** después de `mejoras-crm.sql` (se puede repetir; si
+algo falla no se aplica nada). Hasta que no se ejecute, el panel sigue funcionando como antes. Después cambia esto:
+
+- **Seguimiento** (pestaña nueva): cada cliente con los reformistas que se barajan para él. Fases: propuesto → le
+  interesa → datos enviados → ha llamado → visita → presupuesto → elegido o descartado (quién lo descarta y por qué).
+- **Proponer** no comparte los datos del cliente, no cuenta para el máximo de 3 ni se cobra. Desde «Datos enviados» se
+  crea el envío de siempre, con el precio de la ficha, y hace falta que el cliente esté verificado.
+- Al **elegir** uno se apunta el importe de la obra sin IVA, la comisión y el descuento al cliente; los demás
+  candidatos se cierran solos y el cliente pasa a cerrado.
+- **Reformistas** sustituye a Empresas: una sola ficha por reformista, con su situación (calculada a partir de sus
+  trabajos), números, motivos de descarte, condiciones pactadas e historial. Una empresa que pide clientes desde el
+  formulario web se enlaza a su ficha del directorio por el correo, o estrena una.
+- **Telegram**: un aviso con cada cambio y, de lunes a viernes a las 07:05 UTC, un resumen de lo parado. Los límites,
+  en horas laborables, están en `avisar_seguimiento()` y en `LIMITE_FASE` de `panel/panel.js`: cámbialos en los dos
+  sitios. Los festivos cuentan como laborables.
+
+También corrige «Fusionar fichas», que fallaba siempre. Si vuelves a ejecutar `mejoras-crm.sql`, ejecuta después este.
+
 ## Cómo funciona
 
 - Los formularios de la web envían cada solicitud a la base de datos **y** a Formspree (correo). Basta con que llegue a uno de los dos.

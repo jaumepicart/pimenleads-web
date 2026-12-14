@@ -43,12 +43,26 @@
   };
   var VIAS = { telefono: "Teléfono", whatsapp: "WhatsApp", canal: "Canal (partner)", otro: "Otro" };
 
+  // Seguimiento: fases de un reformista barajado para un cliente (tabla propuestas).
+  var FASES = { propuesto: "Propuesto", interesado: "Le interesa", enviado: "Datos enviados", contactado: "Ha llamado", visita: "Visita", presupuesto: "Presupuesto", elegido: "Elegido", descartado: "Descartado" };
+  var ORDEN_FASE = ["elegido", "presupuesto", "visita", "contactado", "enviado", "interesado", "propuesto", "descartado"];
+  var TURNO = { propuesto: "reformista (decir si le encaja)", interesado: "nosotros (enviarle los datos)", enviado: "reformista (llamar al cliente)", contactado: "reformista (visita o presupuesto)", visita: "reformista (presupuesto)", presupuesto: "cliente (decidir)" };
+  // Horas laborables sin novedad a partir de las que algo está parado; 24 = un día. Igual en avisar_seguimiento() (supabase/seguimiento.sql).
+  var LIMITE_FASE = { propuesto: 48, interesado: 24, enviado: 24, contactado: 96, visita: 120, presupuesto: 96 };
+  var DESCARTA = { cliente: "El cliente", reformista: "El reformista", nosotros: "Nosotros" };
+  var MOTIVOS_PROP = { precio: "Precio", sin_hueco: "Sin hueco", zona: "Zona", tipo_obra: "Tipo de obra", no_contesta: "No contesta", no_hace_obra: "El cliente no hará la obra", otro_elegido: "El cliente eligió a otro", cliente_invalido: "Cliente no válido", cliente_cerrado: "Cliente cerrado", otro: "Otro" };
+
   var state = {
     session: null,
     leads: [],
     empresas: [],
     contactos: [],
     interacciones: [],
+    propuestas: [],
+    eventos: [],
+    sinSeguimiento: true,   // hasta ejecutar supabase/seguimiento.sql, el panel funciona como antes
+    seg: "abiertos",
+    sitReformista: "mov",
     admins: [],
     sinAsignacion: false,
     sinHora: false,
@@ -183,7 +197,9 @@
       sb.from("empresas").select("*").order("nombre"),
       sb.from("contactos").select("*").order("nombre").limit(5000),
       sb.from("interacciones").select("*").limit(20000),
-      sb.from("admins").select("email").order("email")
+      sb.from("admins").select("email").order("email"),
+      sb.from("propuestas").select("*").order("id"),
+      sb.from("propuesta_eventos").select("*").order("id", { ascending: false }).limit(5000)
     ]).then(function (r) {
       if (r[0].error) { throw r[0].error; }
       if (r[1].error) { throw r[1].error; }
@@ -193,6 +209,12 @@
       state.sinProspeccion = !!(r[2].error || r[3].error);
       state.contactos = state.sinProspeccion ? [] : r[2].data;
       state.interacciones = state.sinProspeccion ? [] : r[3].data;
+      // Solo se vuelve al panel de antes si faltan las tablas; con cualquier otro fallo se avisa.
+      var faltaTabla = r[5].error && ["PGRST205", "42P01"].indexOf(r[5].error.code) !== -1;
+      if (!faltaTabla && (r[5].error || r[6].error)) { throw r[5].error || r[6].error; }
+      state.sinSeguimiento = !!faltaTabla || state.sinProspeccion;
+      state.propuestas = faltaTabla ? [] : r[5].data;
+      state.eventos = faltaTabla ? [] : r[6].data;
       state.admins = r[4].error ? [] : r[4].data.map(function (a) { return a.email; });
       // Si todavía no se ha ejecutado supabase/asignacion.sql, no hay columna responsable y se oculta todo lo de asignar.
       state.sinAsignacion = !state.contactos.length || !("responsable" in state.contactos[0]);
@@ -295,8 +317,8 @@
     var top = h("header", { class: "pn-top" }, h("div", { class: "bar" },
       h("a", { class: "brand", href: "#pendientes" }, h("span", { class: "mark", "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i")), "Pimen Leads ", h("small", { text: "panel" })),
       h("nav", { class: "pn-tabs", "aria-label": "Secciones del panel" },
-        tab("pendientes", "Pendientes", totalPendientes()), tab("contactos", "Directorio"), tab("leads", "Clientes", nuevos),
-        tab("empresas", "Empresas", interesadas), tab("resumen", "Resumen")),
+        tab("pendientes", "Pendientes", totalPendientes()), state.sinSeguimiento ? null : tab("seguimiento", "Seguimiento", porAtender().length), tab("contactos", "Directorio"), tab("leads", "Clientes", nuevos),
+        state.sinSeguimiento ? tab("empresas", "Empresas", interesadas) : tab("empresas", "Reformistas"), tab("resumen", "Resumen")),
       h("div", { class: "pn-user" },
         h("button", { class: "linkbtn", type: "button", text: "Actualizar", onclick: function () { cargar().then(function () { toast("Datos actualizados"); }); } }),
         h("span", { text: state.session.user.email }),
@@ -304,7 +326,8 @@
     ));
     var main = h("main", { class: "pn-main" });
     if (r.vista === "contactos") { vistaContactos(main, r.id); }
-    else if (r.vista === "empresas") { vistaEmpresas(main, r.id); }
+    else if (r.vista === "seguimiento" && !state.sinSeguimiento) { vistaSeguimiento(main); }
+    else if (r.vista === "empresas") { if (state.sinSeguimiento) { vistaEmpresas(main, r.id); } else { vistaReformistas(main, r.id); } }
     else if (r.vista === "resumen") { vistaResumen(main); }
     else if (r.vista === "leads") { vistaLeads(main, r.id); }
     else { vistaPendientes(main); }
@@ -407,6 +430,12 @@
       { t: "Seguimientos vencidos", n: n(4), tono: "urg", f: irASeguimientos },
       { t: "Inválidos por avisar", n: invalidosPorAvisar().length, tono: "urg", f: function () { irAClientes("descartado"); } }
     ];
+    if (!state.sinSeguimiento) {
+      var g2 = gruposSeguimiento();
+      lista.splice(1, 0,
+        { t: "Clientes sin reformista", n: g2.sin.length, tono: "urg", f: function () { irASeguimiento("nosotros"); } },
+        { t: "Parados con reformistas", n: g2.marcha.filter(leadParado).length, tono: "urg", f: function () { irASeguimiento("parados"); } });
+    }
     return h("div", { class: "kpis kpis-link" }, lista.map(function (k) {
       return h("button", { class: "kpi " + (k.n ? k.tono : "cero"), type: "button", onclick: k.f },
         h("span", { text: k.t }), h("strong", { text: k.n }), h("small", { text: k.n ? "Ver →" : "Nada pendiente" }));
@@ -437,6 +466,16 @@
         h("p", { class: "meta", text: "Solicitudes que han entrado y todavía no se han llamado." }),
         tablaPn([{ t: "Cliente" }, { t: "Estado" }, { t: "Espera" }], nuevos.map(function (l) {
           return { href: "leads/" + l.id, celdas: [celda2(l.nombre, [TIPOS[l.tipo], l.zona, l.plazo].filter(Boolean).join(" · "), "#leads/" + l.id), badge(l.estado, ESTADOS_LEAD), celda2(hace(l.created_at), fecha(l.created_at))] };
+        }))));
+    }
+    var atender = state.sinSeguimiento ? [] : porAtender();
+    if (atender.length) {
+      cards.push(h("div", { class: "card" }, h("h3", { text: "Seguimiento con reformistas (" + atender.length + ")" }),
+        h("p", { class: "meta", text: "Clientes verificados sin reformista, parados o pendientes de que enviemos sus datos." }),
+        tablaPn([{ t: "Cliente" }, { t: "Situación" }, { t: "Qué pasa" }], atender.map(function (l) {
+          var e = estadoSeguimiento(l), ps = propsDeLead(l.id).filter(function (p) { return parada(p) || p.fase === "interesado"; });
+          return { href: "leads/" + l.id, celdas: [celda2(nombreLead(l), detalleObra(l), "#leads/" + l.id), h("span", { class: "badge", "data-v": e[1], text: e[0] }),
+            ps.length ? h("div", {}, ps.map(function (p) { return h("div", {}, (contactoPorId(p.contacto_id) || {}).nombre + ": " + textoFase(p).toLowerCase() + (parada(p) ? ", parado " + textoDias(horasParada(p)) : ", enviarle los datos")); })) : "Proponerlo a un reformista"] };
         }))));
     }
     var invalidos = invalidosPorAvisar();
@@ -917,6 +956,7 @@
   function totalPendientes() {
     var n = invalidosPorAvisar().length; state.leads.filter(function (l) { return l.estado === "nuevo" || l.estado === "por_verificar"; }).length;
     gruposPendientes().forEach(function (g) { n += g.items.length; });
+    if (!state.sinSeguimiento) { n += porAtender().length; }
     return n;
   }
 
@@ -1136,7 +1176,10 @@
     var otros = state.contactos.filter(function (x) {
       return x.id !== excluirId && x.email && (x.email.toLowerCase() === e || (propio && x.dominio === dom));
     });
+    // Las empresas enlazadas a una ficha son esa misma ficha: no cuentan como repetidas.
+    var enlazadas = state.contactos.map(function (x) { return x.empresa_id; });
     var empresas = state.empresas.filter(function (x) {
+      if (enlazadas.indexOf(x.id) !== -1) { return false; }
       var m = String(x.email || "").toLowerCase();
       return m && (m === e || (propio && m.split("@")[1] === dom));
     });
@@ -1254,6 +1297,7 @@
   function bloqueHistorial(dueno) {
     var c = dueno.c, esLead = !c;
     var its = esLead ? internasDe("l" + dueno.l.id) : internasDe(c.id);
+    its = its.concat(eventosHistorial(dueno)).sort(ordenInter);
     var tl = h("div", { class: "card" }, h("h3", { text: "Historial (" + its.length + ")" }));
     if (!its.length) {
       tl.appendChild(h("p", { class: "meta", text: esLead ? "Sin llamadas ni mensajes registrados con este cliente." : "Sin correos ni llamadas registrados. Antes de escribirle, comprueba que no esté ya con otro nombre o dominio." }));
@@ -1261,6 +1305,11 @@
     its.forEach(function (i) {
       var item = h("div", { class: "tl" });
       tl.appendChild(item);
+      if (i.evento) {
+        append(item, [h("div", { class: "card-head" }, h("strong", {}, "Trabajo: ", h("a", { href: i.href, text: i.con })), h("span", { class: "meta", text: fecha(i.ocurrio_at) })),
+          h("p", { class: "meta", text: i.texto + (i.autor ? " · por " + i.autor.split("@")[0] : "") })]);
+        return;
+      }
       function ver() {
         var sel = h("select", {
           "aria-label": "Estado de la interacción",
@@ -1400,7 +1449,7 @@
       h("div", { class: "field" }, h("label", { for: "ct-notas", text: "Notas internas" }), notas),
       h("div", { class: "actions" },
         h("button", { class: "btn btn-sm", type: "submit", text: nuevo ? "Crear ficha" : "Guardar cambios" }),
-        nuevo ? null : h("button", {
+        nuevo || propsDeContacto(c.id).length ? null : h("button", {
           class: "btn btn-sm btn-danger", type: "button", text: "Eliminar ficha",
           onclick: function () {
             if (confirm("¿Eliminar " + c.nombre + " con todo su historial? No se puede deshacer.")) {
@@ -1429,11 +1478,12 @@
 
     var cols = h("div", { class: "pn-cols" }), izq = h("div", { class: "pn-col" }), der = h("div", { class: "pn-col" });
     cols.appendChild(izq); cols.appendChild(der); cont.appendChild(cols);
+    var esReformista = c.tipo === "proveedor" && !state.sinSeguimiento;
     // Cabecera: quién es y si ya le hemos escrito
     var dup = avisoDuplicados(c.email, c.id);
     izq.appendChild(h("div", { class: "card" },
       h("div", { class: "card-head" },
-        h("h2", {}, c.nombre, " ", badge(c.estado, ESTADOS_CONTACTO)),
+        h("h2", {}, c.nombre, " ", esReformista ? insigniasSituacion(c) : badge(c.estado, ESTADOS_CONTACTO)),
         h("span", { class: "meta", text: tipoTexto(c) + (state.sinAsignacion ? "" : " · Le toca a: " + nombreResp(c.responsable)) })),
       c.tipo === "proveedor" && !(c.reformas || []).length ? h("p", { class: "alert", text: "Tipo de reforma por clasificar: pregúntaselo en la llamada y márcalo en «Editar ficha»." }) : null,
       c.nombre_derivado ? h("p", { class: "meta", text: "Nombre sacado del dominio del correo: corrígelo en «Editar ficha» cuando lo sepas." }) : null,
@@ -1448,12 +1498,14 @@
       c.contacto || c.notas ? h("dl", { class: "kv" }, kv("Persona de contacto", c.contacto), kv("Notas", c.notas)) : null
     ));
 
-    izq.appendChild(bloqueRegistro({ c: c }));
+    if (esReformista) { izq.appendChild(cardTrabajos(c)); izq.appendChild(cardCondiciones(c)); }
+    (esReformista ? der : izq).appendChild(bloqueRegistro({ c: c }));
     der.appendChild(bloqueHistorial({ c: c }));
+    if (esReformista && c.empresa_id && statsEmpresa(c.empresa_id).envios.length) { izq.appendChild(cardEnviosEmpresa(empresaPorId(c.empresa_id))); }
     der.appendChild(bloqueFusionar(c));
 
     // Reformista: paso a empresa que recibe leads
-    if (c.tipo === "proveedor") {
+    if (c.tipo === "proveedor" && state.sinSeguimiento) {
       var emp = c.empresa_id ? empresaPorId(c.empresa_id) : null;
       var puedeCrear = !emp && ["acuerdo_cerrado", "activo"].indexOf(c.estado) !== -1;
       if (emp || puedeCrear) {
@@ -1486,6 +1538,468 @@
     }
 
     izq.appendChild(h("details", { class: "card" }, h("summary", { text: "Editar ficha" }), form));
+  }
+
+  // ── Seguimiento: clientes barajados con reformistas (supabase/seguimiento.sql) ──
+
+  var cacheProp = { src: null, lead: {}, contacto: {}, eventos: {} };
+  function indiceProp() {
+    if (cacheProp.src !== state.propuestas) {
+      cacheProp = { src: state.propuestas, lead: {}, contacto: {}, eventos: {} };
+      state.propuestas.forEach(function (p) {
+        (cacheProp.lead[p.lead_id] = cacheProp.lead[p.lead_id] || []).push(p);
+        (cacheProp.contacto[p.contacto_id] = cacheProp.contacto[p.contacto_id] || []).push(p);
+      });
+      state.eventos.forEach(function (e) { (cacheProp.eventos[e.propuesta_id] = cacheProp.eventos[e.propuesta_id] || []).push(e); });
+    }
+    return cacheProp;
+  }
+  function propsDeLead(id) { return indiceProp().lead[id] || []; }
+  function propsDeContacto(id) { return indiceProp().contacto[id] || []; }
+  function eventosDe(id) { return indiceProp().eventos[id] || []; }  // el más reciente primero
+  function leadPorId(id) { return state.leads.filter(function (l) { return l.id === id; })[0]; }
+  function enJuego(p) { return p.fase !== "elegido" && p.fase !== "descartado"; }
+  function nombreLead(l) { return l ? l.nombre + " #" + l.id : "Cliente no cargado"; }
+  function detalleObra(l) { return l ? [TIPOS[l.tipo], l.zona, l.plazo].filter(Boolean).join(" · ") : ""; }
+  function comisionNeta(p) { return p.fase === "elegido" && p.comision != null ? Math.max(0, Number(p.comision) - Number(p.bonificacion)) : 0; }
+  function comisionPendiente(p) { return p.comision_cobrada ? 0 : comisionNeta(p); }
+
+  // Horas desde una fecha sin contar fines de semana (igual que horas_laborables() en la base de datos).
+  function horasLaborables(desde) {
+    var t = new Date(desde), fin = new Date(), ms = 0;
+    while (t < fin) {
+      var sig = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1);
+      if (t.getDay() !== 0 && t.getDay() !== 6) { ms += Math.min(sig, fin) - t; }
+      t = sig;
+    }
+    return ms / 36e5;
+  }
+  function horasParada(p) {
+    return enJuego(p) ? horasLaborables(p.visita_at && p.visita_at > p.movido_at ? p.visita_at : p.movido_at) : 0;
+  }
+  function parada(p) { return enJuego(p) && horasParada(p) >= LIMITE_FASE[p.fase]; }
+  function textoDias(horas) { var d = Math.floor(horas / 24); return d === 1 ? "1 día laborable" : d + " días laborables"; }
+  function textoFase(p) {
+    if (p.fase === "visita") { return p.visita_at && new Date(p.visita_at) < new Date() ? "Visita hecha" : "Visita"; }
+    if (p.fase === "elegido" && p.terminada_at) { return "Obra terminada"; }
+    return FASES[p.fase];
+  }
+  function insigniaFase(p) { return h("span", { class: "badge", "data-v": "f-" + p.fase, text: textoFase(p) }); }
+  function textoDescarte(p) {
+    if (p.motivo === "otro_elegido") { return "El cliente eligió a otro"; }
+    return { cliente: "Lo descartó el cliente", reformista: "Lo rechazó el reformista", nosotros: "Lo descartamos nosotros" }[p.descartado_por] + ": " + MOTIVOS_PROP[p.motivo].toLowerCase();
+  }
+  // Lo concreto de la fase: importe, fecha de visita o motivo del descarte.
+  function datoFase(p) {
+    if (p.fase === "descartado") { return textoDescarte(p); }
+    if (p.fase === "elegido") {
+      if (p.importe_obra == null) { return "Falta apuntar el importe de la obra"; }
+      return "Obra de " + euros(p.importe_obra) + (p.comision == null ? " · falta la comisión" : " · comisión " + euros(comisionNeta(p)) + (p.comision_cobrada ? " (cobrada)" : ""));
+    }
+    var partes = [];
+    if (p.presupuesto != null) { partes.push(euros(p.presupuesto)); }
+    if (p.fase === "visita" && p.visita_at) { partes.push(fecha(p.visita_at)); }
+    return partes.join(" · ");
+  }
+
+  function selectDe(etiqueta, mapa, valor, vacio) {
+    return h("select", { "aria-label": etiqueta }, vacio ? h("option", { value: "", text: vacio }) : null,
+      Object.keys(mapa).map(function (k) { return h("option", { value: k, text: mapa[k], selected: k === valor }); }));
+  }
+  function aLocal(iso) {
+    if (!iso) { return ""; }
+    var d = new Date(iso);
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    return d.toISOString().slice(0, 16);
+  }
+
+  // Formulario rápido: a qué fase pasa, el dato de esa fase y una nota.
+  function formMover(p, cerrar) {
+    var c = contactoPorId(p.contacto_id), emp = c && c.empresa_id ? empresaPorId(c.empresa_id) : null;
+    var fase = p.fase;
+    var num = function (etiqueta, valor, extra) { return h("input", Object.assign({ type: "number", min: "0", step: "0.01", inputmode: "decimal", value: valor == null ? "" : valor, "aria-label": etiqueta }, extra || {})); };
+    var visita = h("input", { type: "datetime-local", value: aLocal(p.visita_at), "aria-label": "Día y hora de la visita" });
+    var presupuesto = num("Importe del presupuesto", p.presupuesto);
+    var importe = num("Importe de la obra", p.importe_obra != null ? p.importe_obra : p.presupuesto);
+    var pctCom = num("Comisión en %", p.comision_pct != null ? p.comision_pct : emp && emp.comision_pct, { max: "100" });
+    var bonif = num("Descuento al cliente", Number(p.bonificacion) || "");
+    var total = h("p", { class: "meta" });
+    var por = selectDe("Quién lo descarta", DESCARTA, p.descartado_por, "Elige…");
+    var motivo = selectDe("Motivo", MOTIVOS_PROP, p.motivo, "Elige…");
+    var nota = h("textarea", { "aria-label": "Novedad", placeholder: "Qué ha dicho, para cuándo… (opcional)" });
+    var campos = h("div", { class: "fields" });
+    var aviso = h("p", { class: "meta" });
+    var chips = h("div", { class: "chips", role: "group", "aria-label": "Fase" });
+    function pintarTotal() {
+      var v = Number(importe.value) * Number(pctCom.value) / 100;
+      total.textContent = importe.value && pctCom.value ? "Comisión para Pimen: " + euros(v - (Number(bonif.value) || 0)) + (Number(bonif.value) ? " (" + euros(v) + " menos el descuento)" : "") : "";
+    }
+    [importe, pctCom, bonif].forEach(function (x) { x.addEventListener("input", pintarTotal); });
+    function pintar() {
+      chips.replaceChildren.apply(chips, Object.keys(FASES).filter(function (k) {
+        return !(p.envio_id && (k === "propuesto" || k === "interesado"));  // ya tiene los datos del cliente
+      }).map(function (k) {
+        return h("button", { class: "chip", type: "button", "aria-pressed": fase === k ? "true" : "false", text: FASES[k], onclick: function () { fase = k; pintar(); } });
+      }));
+      campos.replaceChildren();
+      if (fase === "visita") { append(campos, h("label", {}, "Día y hora", visita)); }
+      if (fase === "presupuesto") { append(campos, h("label", {}, "Importe (€)", presupuesto)); }
+      if (fase === "elegido") {
+        append(campos, [h("label", {}, "Obra sin IVA (€)", importe), h("label", {}, "Comisión (%)", pctCom), h("label", {}, "Descuento al cliente (€)", bonif)]);
+      }
+      if (fase === "descartado") { append(campos, [h("label", {}, "Quién lo descarta", por), h("label", {}, "Motivo", motivo)]); }
+      total.hidden = fase !== "elegido";
+      pintarTotal();
+      aviso.textContent = !p.envio_id && ["propuesto", "interesado", "descartado"].indexOf(fase) === -1
+        ? "Al guardar cuenta como cliente enviado (máximo 3 por cliente) y se le cobra según su precio."
+        : fase === "elegido" && p.fase !== "elegido" ? "Los demás candidatos se cerrarán como «el cliente eligió a otro»." : "";
+      aviso.hidden = !aviso.textContent;
+    }
+    pintar();
+    var boton = h("button", { class: "btn btn-sm", type: "submit", text: "Guardar" });
+    function valor(x) { return x.value === "" ? null : Number(x.value); }
+    return h("form", {
+      class: "reg-form", onsubmit: function (ev) {
+        ev.preventDefault();
+        var datos = {};
+        if (fase === "visita") { datos.visita_at = visita.value ? new Date(visita.value).toISOString() : null; }
+        if (fase === "presupuesto") { datos.presupuesto = valor(presupuesto); }
+        if (fase === "elegido") { datos.importe_obra = valor(importe); datos.comision_pct = valor(pctCom); datos.bonificacion = valor(bonif) || 0; }
+        if (fase === "descartado") {
+          if (!por.value || !motivo.value) { toast("Elige quién lo descarta y el motivo", true); (por.value ? motivo : por).focus(); return; }
+          datos.descartado_por = por.value; datos.motivo = motivo.value;
+        }
+        boton.disabled = true;
+        guardar(sb.rpc("mover_propuesta", { p_id: p.id, p_fase: fase, p_datos: datos, p_nota: nota.value.trim() || null }), "Seguimiento actualizado")
+          .then(function () { boton.disabled = false; });
+      }
+    }, chips, campos, total, aviso, nota, h("div", { class: "actions" }, boton, h("button", { class: "linkbtn", type: "button", text: "Cancelar", onclick: cerrar })));
+  }
+
+  // Lo que se le pregunta antes de compartir nada: sin nombre, teléfono ni comentario del cliente.
+  function textoPropuesta(l) {
+    return ["Hola, soy de Pimen. Tenemos un cliente que quiere reformar y queríamos saber si te encaja:", "",
+      "Reforma: " + (l.reforma || TIPOS[l.tipo]), "Zona: " + (l.zona || "por confirmar"), "Cuándo: " + (l.plazo || "por confirmar"),
+      l.vivienda ? "Vivienda: " + l.vivienda : null, "", "¿Te interesa y tienes hueco?"].filter(function (x) { return x !== null; }).join("\n");
+  }
+
+  // Fila de un candidato. modo "lead": se ve el reformista; modo "contacto": se ve el cliente.
+  function filaPropuesta(p, modo) {
+    var c = contactoPorId(p.contacto_id), l = leadPorId(p.lead_id);
+    var pie = h("div", { class: "actions" });
+    var fila = h("div", { class: "prop" + (enJuego(p) || p.fase === "elegido" ? "" : " fuera") + (parada(p) ? " parada" : "") });
+    function botones() {
+      pie.replaceChildren();
+      append(pie, [
+        h("button", { class: "btn btn-sm btn-ghost", type: "button", text: p.fase === "descartado" ? "Corregir o recuperar" : "Actualizar", onclick: function () {
+          pie.replaceChildren(formMover(p, botones));
+        } }),
+        c && c.telefono && l && p.fase === "propuesto" ? h("a", { class: "btn btn-sm btn-ghost", href: waUrl(c.telefono, textoPropuesta(l)), target: "_blank", rel: "noopener", text: "Preguntarle por WhatsApp" }) : null,
+        c && c.telefono && l && p.fase === "enviado" ? h("a", { class: "btn btn-sm btn-ghost", href: waUrl(c.telefono, textoParaEmpresa(l)), target: "_blank", rel: "noopener", text: "Mandar datos por WhatsApp" }) : null,
+        c && c.telefono && enJuego(p) && p.fase !== "propuesto" && p.fase !== "enviado" ? h("a", { class: "btn btn-sm btn-ghost", href: "tel:" + digitos(c.telefono), text: "Llamar" }) : null,
+        p.fase === "enviado" && l ? h("button", { class: "linkbtn", type: "button", text: "Copiar datos", onclick: function () { copiar(textoParaEmpresa(l)); } }) : null,
+        p.fase === "elegido" && !p.terminada_at ? h("button", { class: "btn btn-sm btn-ghost", type: "button", text: "Obra terminada", onclick: function () {
+          guardar(sb.rpc("mover_propuesta", { p_id: p.id, p_fase: "elegido", p_datos: { terminada: true } }), "Obra terminada");
+        } }) : null
+      ]);
+    }
+    botones();
+    var espera = enJuego(p) ? horasParada(p) : 0;
+    append(fila, [
+      h("div", { class: "prop-cab" },
+        modo === "lead" ? h("a", { class: "c2-main", href: "#contactos/" + p.contacto_id, text: c ? c.nombre : "Ficha #" + p.contacto_id })
+          : h("a", { class: "c2-main", href: "#leads/" + p.lead_id, text: nombreLead(l) }),
+        insigniaFase(p)),
+      modo === "contacto" ? h("p", { class: "meta", text: detalleObra(l) }) : null,
+      datoFase(p) ? h("p", { text: datoFase(p) }) : null,
+      p.novedad ? h("p", { class: "prop-nota", text: "«" + p.novedad + "»" }) : null,
+      h("p", { class: "meta" },
+        enJuego(p) ? "Le toca a: " + TURNO[p.fase] + " · " : "", "Última novedad: " + fecha(p.movido_at),
+        parada(p) ? h("strong", { class: "prop-aviso", text: " · Parado " + textoDias(espera) }) : null),
+      pie
+    ]);
+    return fila;
+  }
+
+  // Añadir un candidato a un cliente: primero los que hacen esa reforma y están disponibles.
+  function formProponer(l) {
+    var yaEstan = propsDeLead(l.id).map(function (p) { return p.contacto_id; });
+    var zonaLead = norm(l.zona).split(/[\s,]+/).filter(function (w) { return w.length > 3 || /^\d{5}$/.test(w); });
+    var lista = state.contactos.filter(function (c) {
+      return c.tipo === "proveedor" && c.estado !== "pausado" && yaEstan.indexOf(c.id) === -1 &&
+        (l.tipo === "otro" || !(c.reformas || []).length || c.reformas.indexOf(l.tipo) !== -1);
+    }).map(function (c) {
+      var emp = c.empresa_id ? empresaPorId(c.empresa_id) : null, zonas = norm(emp && emp.zonas);
+      return { c: c, s: situacion(c), tipo: (c.reformas || []).indexOf(l.tipo) !== -1 ? 1 : 0, zona: zonaLead.some(function (w) { return zonas.indexOf(w) !== -1; }) ? 1 : 0 };
+    }).sort(function (a, b) { return (a.s.orden - b.s.orden) || (b.tipo - a.tipo) || (b.zona - a.zona) || (norm(a.c.nombre) < norm(b.c.nombre) ? -1 : 1); });
+    var buscar = h("input", { type: "search", placeholder: "Buscar reformista", "aria-label": "Buscar reformista", oninput: function () { pintar(); } });
+    var res = h("div", {});
+    function pintar() {
+      var q = norm(buscar.value);
+      var ver = lista.filter(function (x) { return !q || norm([x.c.nombre, x.c.email, x.c.contacto].join(" ")).indexOf(q) !== -1; });
+      res.replaceChildren();
+      ver.slice(0, 6).forEach(function (x) {
+        res.appendChild(h("div", { class: "cand" },
+          h("div", { class: "info" }, h("strong", { text: x.c.nombre }), h("small", { text: [reformasTexto(x.c), x.zona ? "trabaja en la zona" : null].filter(Boolean).join(" · ") }), h("div", { class: "tags" }, insigniasSituacion(x.c))),
+          h("button", { class: "btn btn-sm", type: "button", text: "Proponer", onclick: function (ev) {
+            ev.target.disabled = true;
+            guardar(sb.rpc("proponer_reformista", { p_lead: l.id, p_contacto: x.c.id }), x.c.nombre + ", propuesto").then(function () { ev.target.disabled = false; });
+          } })));
+      });
+      if (!ver.length) { res.appendChild(h("p", { class: "meta" }, "Ningún reformista con ese nombre que haga esta reforma. ", h("a", { href: "#contactos/nuevo", text: "Dar de alta" }))); }
+      else if (ver.length > 6) { res.appendChild(h("p", { class: "meta", text: "Hay " + (ver.length - 6) + " más: busca por nombre." })); }
+    }
+    pintar();
+    return h("div", { class: "reg-form" }, h("p", { class: "meta", text: "Proponer no comparte los datos del cliente ni cuenta para el máximo de 3." }), h("div", { class: "f-fila" }, buscar), res);
+  }
+
+  function bloqueCandidatos(l) {
+    var ps = propsDeLead(l.id).slice().sort(function (a, b) { return (ORDEN_FASE.indexOf(a.fase) - ORDEN_FASE.indexOf(b.fase)) || (a.id - b.id); });
+    var cont = h("div", { class: "props" }, ps.map(function (p) { return filaPropuesta(p, "lead"); }));
+    if (!ps.length) { cont.appendChild(h("p", { class: "meta", text: "Todavía no se le ha propuesto a ningún reformista." })); }
+    if (l.estado !== "cerrado" && l.estado !== "descartado" && !ps.some(function (p) { return p.fase === "elegido"; })) {
+      var zona = h("div", {});
+      var abrir = function () { zona.replaceChildren(h("button", { class: "btn btn-sm", type: "button", text: ps.length ? "+ Proponer a otro" : "+ Proponer a un reformista", onclick: function () {
+        zona.replaceChildren(formProponer(l), h("button", { class: "linkbtn", type: "button", text: "Cancelar", onclick: abrir }));
+      } })); };
+      abrir();
+      cont.appendChild(zona);
+    }
+    return cont;
+  }
+
+  // Precio del cliente enviado, devolución y cobros (solo en la ficha del cliente).
+  function bloqueCobroPropuesta(p, l) {
+    var e = (l.envios || []).filter(function (x) { return x.id === p.envio_id; })[0];
+    var c = contactoPorId(p.contacto_id);
+    var quitar = p.fase === "elegido" ? null : h("button", { class: "linkbtn", type: "button", text: "Quitar (se añadió por error)", onclick: function () {
+      if (confirm("¿Quitar a " + (c ? c.nombre : "este reformista") + " de este cliente? Se borra su historial aquí. Si lo ha rechazado alguien, usa «Actualizar → Descartado».")) {
+        guardar(sb.rpc("quitar_propuesta", { p_id: p.id }), "Candidato quitado");
+      }
+    } });
+    var fila = h("div", { class: "envio" }, h("strong", { text: c ? c.nombre : "Ficha #" + p.contacto_id }));
+    if (e) {
+      var upd = function (campos, texto) { return guardar(sb.from("envios").update(campos).eq("id", e.id), texto); };
+      var precio = h("input", { type: "number", min: "0", step: "1", value: e.precio, onchange: function () { upd({ precio: Number(precio.value) || 0 }, "Precio guardado"); } });
+      var dev = selectDe("Devolución", DEVOLUCIONES, e.devolucion);
+      dev.addEventListener("change", function () { upd({ devolucion: dev.value }, "Devolución guardada"); });
+      var cobrado = h("input", { type: "checkbox", checked: e.cobrado, onchange: function () { upd({ cobrado: cobrado.checked }, cobrado.checked ? "Cliente cobrado" : "Cliente pendiente de cobro"); } });
+      fila.appendChild(h("div", { class: "fields" }, h("label", {}, "Precio por el cliente (€)", precio), h("label", {}, "Devolución", dev), h("label", { class: "inline" }, cobrado, "Cobrado")));
+    }
+    if (p.fase === "elegido" && p.comision != null) {
+      var com = h("input", { type: "checkbox", checked: p.comision_cobrada, onchange: function () { guardar(sb.from("propuestas").update({ comision_cobrada: com.checked }).eq("id", p.id), com.checked ? "Comisión cobrada" : "Comisión pendiente"); } });
+      fila.appendChild(h("label", { class: "inline" }, com, "Comisión cobrada (" + euros(comisionNeta(p)) + ")"));
+    }
+    if (quitar) { fila.appendChild(h("div", { class: "actions" }, quitar)); }
+    return fila;
+  }
+
+  function cardCandidatos(l) {
+    var ps = propsDeLead(l.id);
+    return h("div", { class: "card" },
+      h("div", { class: "card-head" }, h("h3", { text: "Reformistas" }), h("span", { class: "meta", text: (l.envios || []).length + " de 3 con los datos del cliente" })),
+      l.estado === "nuevo" || l.estado === "por_verificar" ? h("p", { class: "meta", text: "Puedes ir proponiéndolo. Para darles los datos del cliente, antes márcalo como verificado." }) : null,
+      bloqueCandidatos(l),
+      ps.length ? h("details", {}, h("summary", { text: "Precios, cobros y correcciones" }), h("div", { class: "props" }, ps.map(function (p) { return bloqueCobroPropuesta(p, l); }))) : null);
+  }
+
+  // Un cliente está en seguimiento si tiene candidatos en juego, obra en marcha o está verificado esperando reformista.
+  function gruposSeguimiento() {
+    var g = { marcha: [], sin: [], obra: [], cerrados: [] };
+    state.leads.forEach(function (l) {
+      var ps = propsDeLead(l.id);
+      if (ps.some(function (p) { return p.fase === "elegido"; })) { g[ps.some(function (p) { return p.fase === "elegido" && !p.terminada_at; }) ? "obra" : "cerrados"].push(l); }
+      else if (ps.some(enJuego)) { g.marcha.push(l); }
+      else if (l.estado === "verificado" || l.estado === "enviado") { g.sin.push(l); }
+      else if (ps.length) { g.cerrados.push(l); }
+    });
+    return g;
+  }
+  function tocaNosotros(l) { return propsDeLead(l.id).some(function (p) { return p.fase === "interesado"; }); }
+  function leadParado(l) { return propsDeLead(l.id).some(parada); }
+  function porAtender() {
+    var g = gruposSeguimiento();
+    return g.sin.concat(g.marcha.filter(function (l) { return leadParado(l) || tocaNosotros(l); }));
+  }
+  function irASeguimiento(filtro) { state.seg = filtro; ir("seguimiento"); }
+
+  function estadoSeguimiento(l) {
+    var ps = propsDeLead(l.id), n = ps.filter(enJuego).length;
+    var el = ps.filter(function (p) { return p.fase === "elegido"; })[0];
+    if (el) { return [el.terminada_at ? "Obra terminada" : "Obra en marcha", "f-elegido"]; }
+    if (n) { return [n > 1 ? "Comparando " + n : "1 candidato", "f-visita"]; }
+    if (l.estado === "cerrado" || l.estado === "descartado") { return ["Cerrado", "f-descartado"]; }
+    return ["Sin reformista", "f-interesado"];
+  }
+
+  function vistaSeguimiento(main) {
+    var g = gruposSeguimiento();
+    var parados = g.marcha.filter(leadParado), nuestros = g.sin.concat(g.marcha.filter(tocaNosotros));
+    var listas = { abiertos: g.sin.concat(g.marcha, g.obra), parados: parados, nosotros: nuestros, obra: g.obra, cerrados: g.cerrados };
+    main.appendChild(h("div", { class: "pn-cab" }, h("div", {}, h("h1", { text: "Seguimiento" }),
+      h("p", { class: "meta", text: "Cada cliente con los reformistas que se barajan para él. Arriba, lo que lleva más tiempo parado." })),
+      h("div", { class: "actions" }, h("a", { class: "btn btn-sm btn-ghost", href: "#empresas", text: "Ver reformistas" }))));
+    main.appendChild(h("div", { class: "pn-filtros" }, h("div", { class: "chips" },
+      [["abiertos", "Abiertos"], ["parados", "Parados"], ["nosotros", "Nos toca a nosotros"], ["obra", "Obra en marcha"], ["cerrados", "Cerrados"]].map(function (o) {
+        return chipN(o[1], listas[o[0]].length, state.seg === o[0], function () { state.seg = o[0]; render(); });
+      }))));
+    function peso(l) { return Math.max.apply(null, propsDeLead(l.id).map(function (p) { return parada(p) ? horasParada(p) : 0; }).concat([g.sin.indexOf(l) !== -1 ? 1 : 0])); }
+    var lista = listas[state.seg].slice().sort(function (a, b) { return (peso(b) - peso(a)) || (b.id - a.id); });
+    if (!lista.length) {
+      main.appendChild(nodoVacio(state.seg === "abiertos" ? "No hay clientes en seguimiento. Aparecen al verificarlos o al proponerlos a un reformista desde su ficha." : "Nada en este grupo."));
+      return;
+    }
+    main.appendChild(h("div", { class: "pn-grid2" }, lista.map(function (l) {
+      var e = estadoSeguimiento(l);
+      return h("div", { class: "card" },
+        h("div", { class: "card-head" }, h("div", { class: "c2" }, h("a", { class: "c2-main seg-nombre", href: "#leads/" + l.id, text: nombreLead(l) }), h("small", { text: detalleObra(l) })),
+          h("span", { class: "badge", "data-v": e[1], text: e[0] })),
+        bloqueCandidatos(l));
+    })));
+  }
+
+  // ── Situación de cada reformista, calculada a partir de sus trabajos ──
+
+  function situacion(c) {
+    var ps = propsDeContacto(c.id), n = ps.filter(enJuego).length;
+    var obras = ps.filter(function (p) { return p.fase === "elegido" && !p.terminada_at; }).length;
+    var out = [];
+    if (n) { out.push(["conversando", "En conversaciones por " + n + (n === 1 ? " cliente" : " clientes")]); }
+    if (obras) { out.push(["obra", obras === 1 ? "Con obra en marcha" : "Con " + obras + " obras en marcha"]); }
+    if (c.estado === "pausado") { out.push(["pausa", "En pausa"]); }
+    else if (!out.length) {
+      out.push({ activo: ["disponible", "Disponible"], acuerdo_cerrado: ["disponible", "Disponible"], no_interesa: ["pausa", "No le interesa ahora"],
+        respondio: ["negociando", "Negociando condiciones"], llamada_pendiente: ["negociando", "Negociando condiciones"], contactado: ["negociando", "Negociando condiciones"],
+        email_enviado: ["sin", "Correo enviado, sin respuesta"], nuevo: ["sin", "Sin contactar"] }[c.estado]);
+    }
+    // Para proponer trabajos: antes los disponibles, luego los que ya trabajan con nosotros, al final los fríos.
+    return { clave: out[0][0], etiquetas: out, orden: { disponible: 0, conversando: 1, obra: 1, negociando: 2, sin: 3, pausa: 4 }[out[0][0]] };
+  }
+  function insigniasSituacion(c) { return situacion(c).etiquetas.map(function (s) { return h("span", { class: "badge", "data-v": "s-" + s[0], text: s[1] }); }); }
+
+  function statsReformista(c) {
+    var ps = propsDeContacto(c.id), envs = c.empresa_id ? statsEmpresa(c.empresa_id) : { envios: [], pendiente: 0 };
+    var tardanzas = [];
+    ps.forEach(function (p) {
+      // El primer aviso de cada fase; solo cuentan los que pasaron por las dos.
+      var ev = eventosDe(p.id).slice().reverse();
+      var a = ev.filter(function (e) { return e.fase === "enviado"; })[0], b = ev.filter(function (e) { return e.fase === "contactado"; })[0];
+      if (a && b && b.created_at > a.created_at) { tardanzas.push((new Date(b.created_at) - new Date(a.created_at)) / 6e4); }
+    });
+    tardanzas.sort(function (a, b) { return a - b; });
+    return {
+      propuestos: ps.length,
+      presupuestados: ps.filter(function (p) { return p.presupuesto != null || p.fase === "presupuesto" || p.fase === "elegido" || eventosDe(p.id).some(function (e) { return e.fase === "presupuesto"; }); }).length,
+      ganados: ps.filter(function (p) { return p.fase === "elegido"; }).length,
+      debe: envs.pendiente + ps.reduce(function (s, p) { return s + comisionPendiente(p); }, 0),
+      tarda: tardanzas.length ? duracion(tardanzas[Math.floor((tardanzas.length - 1) / 2)]) : "—",
+      ultima: ps.reduce(function (m, p) { return p.movido_at > m ? p.movido_at : m; }, "")
+    };
+  }
+
+  function vistaReformistas(main, id) {
+    if (id) {
+      // Enlaces antiguos a una empresa (#empresas/ID): ahora es la ficha del reformista.
+      var ficha = state.contactos.filter(function (c) { return String(c.empresa_id) === id; })[0];
+      if (ficha) { var det = h("div", { class: "pn-detail" }); detalleContacto(det, ficha, false); main.appendChild(det); return; }
+      vistaEmpresas(main, id);
+      return;
+    }
+    var provs = state.contactos.filter(function (c) { return c.tipo === "proveedor"; });
+    var datos = provs.map(function (c) { return { c: c, s: situacion(c), t: statsReformista(c) }; });
+    var grupos = [["mov", "Con movimiento"], ["conversando", "En conversaciones"], ["obra", "Obra en marcha"], ["disponible", "Disponibles"], ["negociando", "Negociando"], ["pausa", "En pausa"], ["sin", "Sin respuesta"], ["", "Todos"]];
+    function esta(x, k) {
+      if (!k) { return true; }
+      if (k === "mov") { return x.s.clave !== "sin" && x.s.clave !== "pausa" || x.t.propuestos > 0; }
+      return x.s.etiquetas.some(function (e) { return e[0] === k; });
+    }
+    var orden = ordenador("reformistas", { k: "situacion", dir: 1 });
+    var res = h("div", {});
+    function pintar() {
+      var q = norm(state.busquedaEmpresa);
+      var lista = datos.filter(function (x) {
+        if (!esta(x, state.sitReformista)) { return false; }
+        if (state.tipoEmpresa && (x.c.reformas || []).indexOf(state.tipoEmpresa) === -1) { return false; }
+        return !q || norm([x.c.nombre, x.c.email, x.c.contacto].join(" ")).indexOf(q) !== -1;
+      });
+      lista = ordenar(lista, orden, {
+        nombre: function (x) { return norm(x.c.nombre); },
+        situacion: function (x) { return ["conversando", "obra", "negociando", "disponible", "sin", "pausa"].indexOf(x.s.clave); },
+        propuestos: function (x) { return x.t.propuestos; }, presupuestados: function (x) { return x.t.presupuestados; }, ganados: function (x) { return x.t.ganados; },
+        debe: function (x) { return x.t.debe; }, ultima: function (x) { return x.t.ultima; }
+      });
+      res.replaceChildren(h("p", { class: "meta", text: lista.length + " de " + provs.length + " reformistas" }));
+      if (!lista.length) { res.appendChild(nodoVacio("No hay reformistas con estos filtros.")); return; }
+      res.appendChild(tablaPn([
+        { t: "Reformista", k: "nombre" }, { t: "Situación", k: "situacion" }, { t: "Propuestos", k: "propuestos", cls: "num" }, { t: "Con presupuesto", k: "presupuestados", cls: "num" },
+        { t: "Ganados", k: "ganados", cls: "num" }, { t: "Nos debe", k: "debe", cls: "num" }, { t: "Último trabajo", k: "ultima" }
+      ], lista.map(function (x) {
+        return { href: "contactos/" + x.c.id, celdas: [celda2(x.c.nombre, reformasTexto(x.c), "#contactos/" + x.c.id), h("div", { class: "tags" }, insigniasSituacion(x.c)),
+          String(x.t.propuestos), String(x.t.presupuestados), String(x.t.ganados), x.t.debe ? euros(x.t.debe) : "—", x.t.ultima ? fecha(x.t.ultima) : h("span", { class: "muted", text: "Ninguno" })] };
+      }), orden));
+    }
+    var buscar = h("input", { type: "search", placeholder: "Buscar reformista o correo", value: state.busquedaEmpresa, "aria-label": "Buscar reformistas", oninput: function () { state.busquedaEmpresa = buscar.value; pintar(); } });
+    main.appendChild(h("div", { class: "pn-cab" }, h("div", {}, h("h1", { text: "Reformistas" }), h("p", { class: "meta", text: "En qué situación estamos con cada uno, qué le hemos propuesto y cómo ha ido." })),
+      h("div", { class: "actions" }, h("a", { class: "btn btn-sm", href: "#contactos/nuevo", text: "+ Nuevo reformista", onclick: function () { state.altaTipo = "proveedor"; } }))));
+    main.appendChild(h("div", { class: "pn-filtros" },
+      h("div", { class: "chips" }, grupos.map(function (o) { return chipN(o[1], datos.filter(function (x) { return esta(x, o[0]); }).length, state.sitReformista === o[0], function () { state.sitReformista = o[0]; render(); }); })),
+      h("div", { class: "f-fila" }, buscar, selFiltro("Reforma", [["", "Todas"], ["bano", "Baños"], ["cocina", "Cocinas"], ["integral", "Integrales"]], state.tipoEmpresa, function (v) { state.tipoEmpresa = v; pintar(); }))));
+    pintar();
+    main.appendChild(res);
+  }
+
+  // Trabajos y números de un reformista, dentro de su ficha.
+  function cardTrabajos(c) {
+    var ps = propsDeContacto(c.id).slice().sort(function (a, b) { return (enJuego(b) - enJuego(a)) || (a.movido_at < b.movido_at ? 1 : -1); });
+    var t = statsReformista(c), motivos = {};
+    ps.forEach(function (p) { if (p.fase === "descartado") { var k = textoDescarte(p); motivos[k] = (motivos[k] || 0) + 1; } });
+    function dato(titulo, valor) { return h("div", { class: "kpi" }, h("span", { text: titulo }), h("strong", { text: valor })); }
+    return h("div", { class: "card" }, h("h3", { text: "Trabajos (" + ps.length + ")" }),
+      ps.length ? h("div", { class: "kpis kpis-mini" }, dato("Propuestos", t.propuestos), dato("Con presupuesto", t.presupuestados), dato("Ganados", t.ganados), dato("Tarda en llamar", t.tarda), dato("Nos debe", euros(t.debe))) : null,
+      Object.keys(motivos).length ? h("div", {}, h("strong", { text: "Por qué no han salido" }), h("ul", { class: "motivos" }, Object.keys(motivos).sort(function (a, b) { return motivos[b] - motivos[a]; }).map(function (k) { return h("li", { text: k + (motivos[k] > 1 ? " (" + motivos[k] + ")" : "") }); }))) : null,
+      ps.length ? h("div", { class: "props" }, ps.map(function (p) { return filaPropuesta(p, "contacto"); }))
+        : h("p", { class: "meta", text: "Todavía no le hemos propuesto ningún cliente. Se hace desde Seguimiento o desde la ficha del cliente." }));
+  }
+
+  // Lo pactado con el reformista. Se guarda en empresas (de ahí salen los precios de cada envío).
+  function cardCondiciones(c) {
+    var e = (c.empresa_id && empresaPorId(c.empresa_id)) || {};
+    function campo(nombre, etiqueta, tipo, extra) {
+      return h("div", { class: "field" }, h("label", { for: "cond-" + nombre, text: etiqueta }),
+        h("input", Object.assign({ type: tipo || "text", id: "cond-" + nombre, name: nombre, value: e[nombre] == null ? "" : e[nombre] }, extra || {})));
+    }
+    var dinero = { min: "0", step: "0.01" };
+    var resumen = [["bano", "Baño"], ["cocina", "Cocina"], ["integral", "Integral"]].filter(function (x) { return e["precio_" + x[0]] != null; }).map(function (x) { return x[1] + " " + euros(e["precio_" + x[0]]); }).join(" · ");
+    return h("div", { class: "card" }, h("h3", { text: "Condiciones pactadas" }),
+      h("dl", { class: "kv" }, kv("Precio por cliente", resumen || "Sin apuntar: se enviaría a 0 €"), kv("Comisión", e.comision_pct != null ? String(e.comision_pct).replace(".", ",") + " % de la obra" : "Sin apuntar"), kv("Zonas", e.zonas), kv("Clientes al mes", e.capacidad)),
+      h("details", {}, h("summary", { text: "Cambiar condiciones" }), h("form", {
+        onsubmit: function (ev) {
+          ev.preventDefault();
+          var f = ev.target, datos = { zonas: f.zonas.value.trim() || null, capacidad: f.capacidad.value.trim() || null };
+          ["precio_bano", "precio_cocina", "precio_integral", "comision_pct"].forEach(function (k) { datos[k] = f[k].value === "" ? null : Number(f[k].value); });
+          if (e.id) { guardar(sb.from("empresas").update(datos).eq("id", e.id), "Condiciones guardadas"); return; }
+          Object.assign(datos, { nombre: c.nombre, contacto: c.contacto, email: c.email, telefono: c.telefono, tipos: c.reformas || [], estado: c.estado === "activo" ? "activa" : c.estado === "pausado" ? "pausada" : "prueba" });
+          guardar(sb.from("empresas").insert(datos).select("id").single().then(function (r) {
+            return r.error ? r : sb.from("contactos").update({ empresa_id: r.data.id }).eq("id", c.id);
+          }), "Condiciones guardadas");
+        }
+      }, h("div", { class: "grid2" }, campo("precio_bano", "Precio por cliente de baño (€)", "number", dinero), campo("precio_cocina", "Precio por cliente de cocina (€)", "number", dinero),
+        campo("precio_integral", "Precio por cliente de integral (€)", "number", dinero), campo("comision_pct", "Comisión por obra (%)", "number", { min: "0", max: "100", step: "0.01" }),
+        campo("zonas", "Zonas donde trabaja"), campo("capacidad", "Clientes al mes que puede atender")),
+      h("div", { class: "actions" }, h("button", { class: "btn btn-sm", type: "submit", text: "Guardar condiciones" })))));
+  }
+
+  // Novedades de sus trabajos con la forma de una interacción, para mezclarlas en el historial.
+  function eventosHistorial(dueno) {
+    if (state.sinSeguimiento || dueno.c && dueno.c.tipo !== "proveedor") { return []; }
+    var out = [];
+    (dueno.c ? propsDeContacto(dueno.c.id) : propsDeLead(dueno.l.id)).forEach(function (p) {
+      var con = dueno.c ? nombreLead(leadPorId(p.lead_id)) : (contactoPorId(p.contacto_id) || { nombre: "Ficha #" + p.contacto_id }).nombre;
+      eventosDe(p.id).forEach(function (e) {
+        out.push({ evento: true, id: e.id, ocurrio_at: e.created_at, con: con, href: dueno.c ? "#leads/" + p.lead_id : "#contactos/" + p.contacto_id, texto: e.texto, autor: e.autor });
+      });
+    });
+    return out;
   }
 
   // ── Leads ─────────────────────────────────────────────────────────────
@@ -1658,7 +2172,13 @@
     der.appendChild(bloqueRegistro({ l: l }));
     der.appendChild(bloqueHistorial({ l: l }));
 
-    // Envíos
+    if (!state.sinSeguimiento) {
+      der.insertBefore(cardCandidatos(l), der.firstChild);
+      cont.appendChild(cols);
+      return;
+    }
+
+    // Envíos (panel sin supabase/seguimiento.sql)
     var cardEnvios = h("div", { class: "card" }, h("h3", { text: "Empresas (" + envios.length + " de 3)" }));
     envios.slice().sort(function (a, b) { return a.created_at < b.created_at ? -1 : 1; }).forEach(function (e) {
       cardEnvios.appendChild(bloqueEnvio(e, l));
@@ -1787,6 +2307,45 @@
     };
   }
 
+  // Clientes enviados a una empresa y su cobro.
+  function cardEnviosEmpresa(e) {
+    var st = statsEmpresa(e.id);
+    var lista = h("div", { class: "card" },
+      h("div", { class: "card-head" },
+        h("h3", { text: "Leads enviados (" + st.envios.length + ")" }),
+        h("span", { class: "meta", text: st.ganados + " ganados · " + euros(st.pendiente) + " por cobrar" })));
+    if (st.pendiente) {
+      lista.appendChild(h("div", { class: "actions" }, h("button", {
+        class: "btn btn-sm", type: "button", text: "Descargar lo pendiente de cobro (CSV)",
+        onclick: function () {
+          var pendientes = st.envios.filter(function (x) { return !x.cobrado && cuenta(x) && Number(x.precio) > 0; });
+          descargarCSV("pendiente-" + slug(e.nombre) + "-" + new Date().toISOString().slice(0, 10) + ".csv", CABECERA_ENVIOS, pendientes.map(filaEnvio));
+        }
+      }), h("button", {
+        class: "btn btn-sm btn-ghost", type: "button", text: "Marcar todo como cobrado (" + euros(st.pendiente) + ")",
+        onclick: function () {
+          var ids = st.envios.filter(function (x) { return !x.cobrado && cuenta(x) && Number(x.precio) > 0; }).map(function (x) { return x.id; });
+          if (confirm("¿Marcar " + ids.length + " leads como cobrados?")) { guardar(sb.from("envios").update({ cobrado: true }).in("id", ids), "Marcados como cobrados"); }
+        }
+      })));
+    }
+    if (!st.envios.length) {
+      lista.appendChild(h("p", { class: "meta", text: "Todavía no ha recibido ningún lead." }));
+    } else {
+      lista.appendChild(h("div", { class: "tablewrap" }, h("table", {},
+        h("thead", {}, h("tr", {}, ["Fecha", "Lead", "Precio", "Resultado", "Cobro"].map(function (t) { return h("th", { scope: "col", text: t }); }))),
+        h("tbody", {}, st.envios.sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; }).map(function (x) {
+          return h("tr", {},
+            h("td", { text: dia(x.created_at) }),
+            h("td", {}, h("a", { href: "#leads/" + x.lead.id, text: "#" + x.lead.id + " " + TIPOS[x.lead.tipo] + (x.lead.zona ? " · " + x.lead.zona : "") })),
+            h("td", { class: "num", text: euros(x.precio) }),
+            h("td", {}, badge(x.resultado, RESULTADOS)),
+            h("td", { text: x.devolucion === "aceptada" ? "Devuelto" : !Number(x.precio) ? "Gratis" : x.cobrado ? "Cobrado" : "Pendiente" }));
+        })))));
+    }
+    return lista;
+  }
+
   function detalleEmpresa(cont, e, nueva) {
     function campo(nombre, etiqueta, tipo, extra) {
       var input = h("input", Object.assign({ type: tipo || "text", id: "emp-" + nombre, name: nombre, value: e[nombre] == null ? "" : e[nombre] }, extra || {}));
@@ -1866,40 +2425,7 @@
       form
     ));
 
-    var lista = h("div", { class: "card" },
-      h("div", { class: "card-head" },
-        h("h3", { text: "Leads enviados (" + st.envios.length + ")" }),
-        h("span", { class: "meta", text: st.ganados + " ganados · " + euros(st.pendiente) + " por cobrar" })));
-    if (st.pendiente) {
-      lista.appendChild(h("div", { class: "actions" }, h("button", {
-        class: "btn btn-sm", type: "button", text: "Descargar lo pendiente de cobro (CSV)",
-        onclick: function () {
-          var pendientes = st.envios.filter(function (x) { return !x.cobrado && cuenta(x) && Number(x.precio) > 0; });
-          descargarCSV("pendiente-" + slug(e.nombre) + "-" + new Date().toISOString().slice(0, 10) + ".csv", CABECERA_ENVIOS, pendientes.map(filaEnvio));
-        }
-      }), h("button", {
-        class: "btn btn-sm btn-ghost", type: "button", text: "Marcar todo como cobrado (" + euros(st.pendiente) + ")",
-        onclick: function () {
-          var ids = st.envios.filter(function (x) { return !x.cobrado && cuenta(x) && Number(x.precio) > 0; }).map(function (x) { return x.id; });
-          if (confirm("¿Marcar " + ids.length + " leads como cobrados?")) { guardar(sb.from("envios").update({ cobrado: true }).in("id", ids), "Marcados como cobrados"); }
-        }
-      })));
-    }
-    if (!st.envios.length) {
-      lista.appendChild(h("p", { class: "meta", text: "Todavía no ha recibido ningún lead." }));
-    } else {
-      lista.appendChild(h("div", { class: "tablewrap" }, h("table", {},
-        h("thead", {}, h("tr", {}, ["Fecha", "Lead", "Precio", "Resultado", "Cobro"].map(function (t) { return h("th", { scope: "col", text: t }); }))),
-        h("tbody", {}, st.envios.sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; }).map(function (x) {
-          return h("tr", {},
-            h("td", { text: dia(x.created_at) }),
-            h("td", {}, h("a", { href: "#leads/" + x.lead.id, text: "#" + x.lead.id + " " + TIPOS[x.lead.tipo] + (x.lead.zona ? " · " + x.lead.zona : "") })),
-            h("td", { class: "num", text: euros(x.precio) }),
-            h("td", {}, badge(x.resultado, RESULTADOS)),
-            h("td", { text: x.devolucion === "aceptada" ? "Devuelto" : !Number(x.precio) ? "Gratis" : x.cobrado ? "Cobrado" : "Pendiente" }));
-        })))));
-    }
-    der.appendChild(lista);
+    der.appendChild(cardEnviosEmpresa(e));
 
     if (!st.envios.length) {
       der.appendChild(h("div", { class: "actions" }, h("button", {
@@ -1943,7 +2469,7 @@
 
   // Copia de todo lo que hay en el panel, por si hace falta recuperar algo (borrar fichas no se puede deshacer).
   function descargarCopia() {
-    var datos = { fecha: new Date().toISOString(), leads: state.leads, empresas: state.empresas, contactos: state.contactos, interacciones: state.interacciones };
+    var datos = { fecha: new Date().toISOString(), leads: state.leads, empresas: state.empresas, contactos: state.contactos, interacciones: state.interacciones, propuestas: state.propuestas, propuesta_eventos: state.eventos };
     var url = URL.createObjectURL(new Blob([JSON.stringify(datos, null, 1)], { type: "application/json" }));
     var a = h("a", { href: url, download: "copia-panel-" + new Date().toISOString().slice(0, 10) + ".json" });
     document.body.appendChild(a);
@@ -1962,6 +2488,7 @@
     var descartados = leads.filter(function (l) { return l.estado === "descartado"; });
     var facturable = envios.filter(cuenta).reduce(function (s, e) { return s + Number(e.precio); }, 0);
     var pendienteTotal = todosLosEnvios().filter(function (e) { return !e.cobrado && cuenta(e); }).reduce(function (s, e) { return s + Number(e.precio); }, 0);
+    var comisiones = state.propuestas.reduce(function (s, p) { return s + comisionPendiente(p); }, 0);
     var conResultado = envios.filter(function (e) { return e.resultado !== "pendiente"; });
     var ganados = envios.filter(function (e) { return e.resultado === "ganado"; });
     var enviadosLeads = leads.filter(function (l) { return (l.envios || []).length; });
@@ -2004,7 +2531,7 @@
       kpi("Válidos", validos.length, pct(validos.length, validos.length + descartados.length) + " de los revisados"),
       kpi("Envíos a empresas", envios.length, enviadosLeads.length ? (envios.length / enviadosLeads.length).toFixed(1).replace(".", ",") + " empresas por lead" : null),
       kpi("Facturable", euros(facturable), "sin contar devoluciones"),
-      kpi("Pendiente de cobro", euros(pendienteTotal), "total, de cualquier fecha"),
+      kpi("Pendiente de cobro", euros(pendienteTotal + comisiones), comisiones ? "incluye " + euros(comisiones) + " de comisiones" : "total, de cualquier fecha"),
       kpi("Obras ganadas", ganados.length, pct(ganados.length, conResultado.length) + " de los envíos con resultado"),
       kpi("Hasta la 1.ª llamada", mediana === null ? "—" : duracion(mediana), mediana === null ? "sin llamadas a clientes" : pct(rapidos, esperas.length) + " en menos de 1 h · " + sinLlamar + " sin llamar")
     ));
