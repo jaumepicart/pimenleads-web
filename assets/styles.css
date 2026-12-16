@@ -392,9 +392,4 @@ form[data-calculadora] .step:last-of-type .mini-label { margin-bottom: -.35rem; 
 .gracias-precio { max-width: 34rem; margin: 1.5rem 0; display: grid; gap: .5rem; }
 .gracias-precio .mini-label { margin: 0; }
 .consent-nota { font-size: .85rem; line-height: 1.45; color: var(--muted); }
-/* Calculadora: pedir el precio por WhatsApp en vez de dejar el teléfono (lo añade assets/calculadora.js) */
-.wa-alt { display: grid; gap: .4rem; }
-.wa-alt .btn { padding: .8rem .75rem; }
-.wa-alt-nota { font-size: .85rem; line-height: 1.45; color: var(--muted); }
-.wa-alt-nota strong { color: var(--ink); white-space: nowrap; }
 .field-err { font-size: .92rem; line-height: 1.4; color: var(--err); }

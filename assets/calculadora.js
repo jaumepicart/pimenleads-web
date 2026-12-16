@@ -30,7 +30,6 @@
   // cambiarlos a mano.
   var BONO_HASTA = new Date("2027-01-01T00:00:00+01:00");
   var CLAVE = "pimen_precio"; // la lee gracias.html
-  var WHATSAPP = "34648215108";
 
   var form = document.querySelector("form[data-calculadora]");
   if (!form) { return; }
@@ -38,37 +37,8 @@
   var bono = form.querySelector("[data-bono]");
   var resumen = form.querySelector("[data-resumen]");
 
-  // Alternativa a dejar el teléfono: pedir el precio por WhatsApp, con las respuestas ya escritas en el mensaje.
-  // Va justo debajo del botón de enviar: más abajo no se veía en el móvil sin bajar la página. En el ordenador, wa.me abre WhatsApp Web o la aplicación
-  // si la tienen; por si no, se ve también el número para escribir desde el móvil. Medición: clic_whatsapp, zona del formulario.
-  var waLink = null;
-  var enviar = form.querySelector('button[type="submit"]');
-  if (enviar) {
-    var caja = document.createElement("div");
-    caja.className = "wa-alt";
-    caja.innerHTML = '<a class="btn btn-wa" rel="noopener" href="https://wa.me/' + WHATSAPP + '">' +
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5l1.3-3.9A8 8 0 1 1 8.4 18.7z"/></svg>' +
-      'Pedir precio por WhatsApp</a>' +
-      '<p class="wa-alt-nota">Así no tienes que dejar el teléfono aquí. Nuestro WhatsApp: <strong>648 21 51 08</strong>.</p>';
-    enviar.insertAdjacentElement("afterend", caja);
-    waLink = caja.querySelector("a");
-  }
-
-  function mensajeWhatsApp() {
-    var partes = [];
-    var reforma = elegido("reforma");
-    var tamano = form.querySelector('input[name="tamano"]:checked');
-    var calidad = form.querySelector('input[name="calidad"]:checked');
-    var plazo = elegido("plazo");
-    if (reforma && reforma !== "Todavía no lo sé") { partes.push(minusculas(reforma)); }
-    if (tamano) { partes.push(minusculas(tamano.dataset.texto)); }
-    if (calidad) { partes.push(minusculas(calidad.dataset.texto)); }
-    var texto = "Hola, quiero saber el precio de mi baño" + (partes.length ? ": " + partes.join(", ") : "") + ".";
-    if (plazo === "En los próximos 3 meses") { texto += " Quiero hacerlo en los próximos 3 meses."; }
-    else if (plazo === "Más adelante") { texto += " Lo haría más adelante."; }
-    else if (plazo) { texto += " De momento estoy mirando precios."; }
-    return texto;
-  }
+  // El 16 dic 2026 se quitó del último paso el botón «Pedir precio por WhatsApp» (PR 42 y PR 47): nadie lo usaba y,
+  // al decir que no hacía falta dejar el teléfono, coincidió con una caída de los envíos (del 15 % al 4 %).
 
   function elegido(name) {
     var el = form.querySelector('input[name="' + name + '"]:checked');
@@ -79,7 +49,6 @@
   function minusculas(t) { return t.charAt(0).toLowerCase() + t.slice(1); }
 
   function calcular() {
-    if (waLink) { waLink.href = "https://wa.me/" + WHATSAPP + "?text=" + encodeURIComponent(mensajeWhatsApp()); }
     var reforma = elegido("reforma");
     var tamano = form.querySelector('input[name="tamano"]:checked');
     var calidad = form.querySelector('input[name="calidad"]:checked');
@@ -95,7 +64,7 @@
     var textoBono = rango[1] >= BONO_DESDE && new Date() < BONO_HASTA ?
       "Y si contratas con una de nuestras empresas, te llevas un descuento: un porcentaje del precio de la obra. Hasta el 31 de diciembre y solo para 20 obras." : "";
 
-    // En el último paso van versiones cortas, para que el teléfono y los botones quepan en la pantalla del móvil.
+    // En el último paso van versiones cortas, para que el teléfono y el botón quepan en la pantalla del móvil.
     // Los textos completos salen en la página de gracias, junto al precio.
     nota.textContent = "Precio orientativo. " + tamano.dataset.texto + ", " + minusculas(calidad.dataset.texto) + ".";
     bono.textContent = textoBono ? "Y descuento si contratas. Hasta el 31 dic, solo 20 obras." : "";
