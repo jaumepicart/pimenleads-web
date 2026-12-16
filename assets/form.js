@@ -176,8 +176,8 @@
       clearFieldErr();
       if (moveFocus) {
         var card = form.closest(".formcard");
-        // En el último paso, además, se sube la tarjeta si el botón de enviar (o el de WhatsApp) queda fuera de la pantalla.
-        var tapado = i === steps.length - 1 && (form.querySelector(".btn-wa") || btn).getBoundingClientRect().bottom > window.innerHeight;
+        // En el último paso, además, se sube la tarjeta si el botón de enviar queda fuera de la pantalla.
+        var tapado = i === steps.length - 1 && btn.getBoundingClientRect().bottom > window.innerHeight;
         if (card.getBoundingClientRect().top < 0 || tapado) { card.scrollIntoView({ block: "start" }); }
         steps[i].querySelector(".step-title").focus({ preventScroll: true });
       }
