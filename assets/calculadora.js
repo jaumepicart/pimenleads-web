@@ -28,10 +28,11 @@
   // y con este último casi nadie dejaba el teléfono.
   var BONO_DESDE = 5000;
   var BONO_ALTO_DESDE = 10000;
-  // El regalo es para solicitudes enviadas hasta el 31 de diciembre de 2026 (hora de Barcelona). Pasada la fecha,
+  // El regalo es para solicitudes enviadas hasta el 31 de enero de 2027 (hora de Barcelona; el 24 dic 2026 se alargó
+  // desde el 31 de diciembre). Pasada la fecha,
   // la calculadora deja de ofrecerlo. OJO: los textos de las landings (banner, #bonificacion, preguntas) hay que
   // cambiarlos a mano.
-  var BONO_HASTA = new Date("2027-01-01T00:00:00+01:00");
+  var BONO_HASTA = new Date("2027-02-01T00:00:00+01:00");
   var CLAVE = "pimen_precio"; // la lee gracias.html
 
   var form = document.querySelector("form[data-calculadora]");
@@ -70,12 +71,12 @@
       "Precio orientativo en Barcelona, con materiales y mano de obra.";
     var textoBono = rango[1] >= BONO_DESDE && new Date() < BONO_HASTA ?
       "Y si contratas con una de nuestras empresas, te regalamos " + importeBono(rango) +
-      ". Solo para solicitudes hasta el 31 de diciembre." : "";
+      ". Solo para solicitudes hasta el 31 de enero." : "";
 
     // En el último paso van versiones cortas, para que el teléfono y el botón quepan en la pantalla del móvil.
     // Los textos completos salen en la página de gracias, junto al precio.
     nota.textContent = "Precio orientativo. " + tamano.dataset.texto + ", " + minusculas(calidad.dataset.texto) + ".";
-    bono.textContent = textoBono ? "Y te regalamos " + importeBono(rango) + " si contratas. Hasta el 31 dic." : "";
+    bono.textContent = textoBono ? "Y te regalamos " + importeBono(rango) + " si contratas. Hasta el 31 ene." : "";
     bono.hidden = !textoBono;
     resumen.value = "Calculadora: " + minusculas(reforma) + ", " + minusculas(tamano.dataset.texto) + ", " +
       minusculas(calidad.dataset.texto) + " → " + rango[0] + "-" + rango[1] + " €";
