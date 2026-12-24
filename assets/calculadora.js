@@ -22,10 +22,13 @@
     "Reformar solo una parte del baño": "parte",
     "Todavía no lo sé": "completa"
   };
-  // El descuento por contratar (sección #bonificacion): un porcentaje del precio de la obra que sale de nuestra comisión;
-  // en la web no se dice cuánto, se confirma por escrito antes de contratar. Solo para las 20 primeras obras. Solo se muestra en la calculadora si el rango llega a 5.000 €, para no prometerlo en obras pequeñas.
+  // La bonificación por contratar (sección #bonificacion): 50 € en obras de 5.000 a 9.999 €, 100 € desde 10.000 €.
+  // El 24 dic 2026 se volvió a esta oferta, la que mejor funcionó (19-25 nov: dejaban el teléfono 4 de cada 21).
+  // Después se probó «te regalamos dinero» (PR 40) y «un descuento, un porcentaje de la obra, solo 20 obras» (PR 44),
+  // y con este último casi nadie dejaba el teléfono.
   var BONO_DESDE = 5000;
-  // El descuento es para solicitudes enviadas hasta el 31 de diciembre de 2026 (hora de Barcelona). Pasada la fecha,
+  var BONO_ALTO_DESDE = 10000;
+  // El regalo es para solicitudes enviadas hasta el 31 de diciembre de 2026 (hora de Barcelona). Pasada la fecha,
   // la calculadora deja de ofrecerlo. OJO: los textos de las landings (banner, #bonificacion, preguntas) hay que
   // cambiarlos a mano.
   var BONO_HASTA = new Date("2027-01-01T00:00:00+01:00");
@@ -39,6 +42,10 @@
 
   // El 16 dic 2026 se quitó del último paso el botón «Pedir precio por WhatsApp» (PR 42 y PR 47): nadie lo usaba y,
   // al decir que no hacía falta dejar el teléfono, coincidió con una caída de los envíos (del 15 % al 4 %).
+
+  function importeBono(rango) {
+    return rango[0] >= BONO_ALTO_DESDE ? "100 €" : "50 €";
+  }
 
   function elegido(name) {
     var el = form.querySelector('input[name="' + name + '"]:checked');
@@ -62,12 +69,13 @@
       (noSabe ? "Es lo que cuesta una reforma completa; si al final es solo una parte, costará menos. " : "") +
       "Precio orientativo en Barcelona, con materiales y mano de obra.";
     var textoBono = rango[1] >= BONO_DESDE && new Date() < BONO_HASTA ?
-      "Y si contratas con una de nuestras empresas, te llevas un descuento: un porcentaje del precio de la obra. Hasta el 31 de diciembre y solo para 20 obras." : "";
+      "Y si contratas con una de nuestras empresas, te regalamos " + importeBono(rango) +
+      ". Solo para solicitudes hasta el 31 de diciembre." : "";
 
     // En el último paso van versiones cortas, para que el teléfono y el botón quepan en la pantalla del móvil.
     // Los textos completos salen en la página de gracias, junto al precio.
     nota.textContent = "Precio orientativo. " + tamano.dataset.texto + ", " + minusculas(calidad.dataset.texto) + ".";
-    bono.textContent = textoBono ? "Y descuento si contratas. Hasta el 31 dic, solo 20 obras." : "";
+    bono.textContent = textoBono ? "Y te regalamos " + importeBono(rango) + " si contratas. Hasta el 31 dic." : "";
     bono.hidden = !textoBono;
     resumen.value = "Calculadora: " + minusculas(reforma) + ", " + minusculas(tamano.dataset.texto) + ", " +
       minusculas(calidad.dataset.texto) + " → " + rango[0] + "-" + rango[1] + " €";
